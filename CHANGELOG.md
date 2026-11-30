@@ -4,6 +4,10 @@
 
 以下按源码版本列出变更。查找已发布的安装版本，见 [GitHub Releases](https://github.com/arnow117/sdlc-pilot/releases)。
 
+## 未发布
+
+- Ship 增加产品版本参考，说明三段号、试用渠道、SemVer 预发行后缀与多端制品的配对。
+
 ## [8.0.1] — 2026-11-25
 
 - 重整 README，为 Claude Code 和 Codex 分别提供安装与首次使用示例。常见任务可从文档导航直达操作指南，场景编号和验收依据保留在维护者测试指南。

@@ -44,7 +44,7 @@ description: >
 2. 根据目标选择 `deploy-targets/static-site.md`、`container.md` 或 `vps.md`。目标卡中的结果
    写入步骤按[部署证据规则](../sdlc/references/deployment-patterns.md#9-状态与证据)执行；
    如果正文已绑定，使用既有稳定引用，不因目标卡的命令骨架直接追加绑定正文。
-3. 确认构建产物、配置、密钥来源、数据变更和可执行回滚方案；产物版本使用 validation commit，不使用后续只含 SDLC 文件的 HEAD。
+3. 对有用户可见版本号的发行，可按项目约定参照[产品发行版本](../sdlc/references/release-versioning.md)核对标签和渠道。确认构建产物、配置、密钥来源、数据变更和可执行回滚方案；产物版本使用 validation commit，不使用后续只含 SDLC 文件的 HEAD。
 4. 确认当前 last-good commit 或产物版本及其已授权、可访问的记录位置。使用稳定引用时，
    引用须已在绑定正文中，或在候选获正式验证和评审前准备好；不得为发布中途记录结果而
    使已批准正文漂移。若无法保留可访问的证据及准确登记版本，暂停外部动作。
