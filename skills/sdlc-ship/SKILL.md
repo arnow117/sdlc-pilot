@@ -13,6 +13,9 @@ description: >
 按协议的[运行时选择](../sdlc/references/stage-agent-protocol.md#runtime-selection)读取所选适配并遵守配置的模型职责。
 外部副作用及 `record-release`/`retract-release` 均由取得用户授权的主 Agent 执行；未授权时返回阻塞原因。协议允许把已经验收的源码交付/打包单元交给拥有明确写入范围的新最小上下文执行者；它不能取代原实现者完成未验收的实现或修正。
 
+正常发布和中断恢复中，准备临时解包目录、隔离 smoke 环境或其他明显占用主机资源的环境前，按
+[验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)预检、交接并收尾。
+
 ## 先恢复未决交付
 
 恢复可能已执行或结果不明的交付时，先于下面的正常入口条件和任何部署、回滚或其他外部动作，

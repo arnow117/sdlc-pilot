@@ -29,6 +29,8 @@ description: >
    - 按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)核对本 Task 适用条目及确认来源；发现偏离、缺口或候选约束时报告主 Agent，不在 Build 内定稿长期正文。
    - 主 Agent 的派工前检查不替代此时的核对；普通已接受依赖变化按协议判断适用性，不自行更新 SHA、扩大范围或把差异视为已获授权的重规划。
 7. 根据 `.sdlc-v1/project.md` 和 Git diff 加载相关角色卡与语言参考。
+   准备检查资源前，若会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型磁盘资产），按唯一的
+   [验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理。
    涉及 Web 或 App 用户旅程时，按 [Web 验证约束](../sdlc/references/validate-modes/e2e.md#web) 或
    [App 验证约束](../sdlc/references/validate-modes/e2e.md#app) 落实当前有效方案中的测试资产、环境与产物归档准备，
    供 Validate 独立执行；只有实际入口或资产位置因此改变时，才作为 `project_candidates` 返回，由主 Agent 核对后更新
@@ -62,9 +64,6 @@ description: >
     - Task 自身的完成条件已满足，而当前有效方案把必要真人观察或独立验证明确留给 Validate 时，记录实际候选、待验条件与责任人并交接 Validate；无需在 Build 冒充这项观察已通过。
     - 若真人决定或观察本身就是该 Task 的明确完成前提，则仍须先满足该前提。
     - 满足 Task 完成条件后在 orchestrated mode 请求 `set-task-status ... --status done`，只有独立、不在主 Agent 编排中的 standalone mode 才直接调用 CLI。
-
-若检查会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源，按唯一的
-[验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理其归属、收尾和核对。
 
 ## 调试
 
