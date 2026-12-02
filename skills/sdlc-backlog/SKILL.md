@@ -100,4 +100,4 @@ ready queue 按优先级和依赖返回可进入研发的 Requirement。看板�
 
 ## 完成输出
 
-返回 Requirement ID、产品上下文路径、状态、依赖、下一建议动作。捕获完成通常进入 `sdlc-spec`；ready 后通常进入 `sdlc-plan`。
+返回 Requirement ID、产品上下文路径、状态、依赖、下一建议动作。交付 captured 需求时，将链接标为“需求捕获稿”，简述已确认的范围和接下来要在 Spec 中细化的内容。捕获完成通常进入 `sdlc-spec`；ready 后通常进入 `sdlc-plan`。
