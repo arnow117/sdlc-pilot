@@ -8,18 +8,58 @@ theme metadata and Markdown as text; it never evaluates upstream content.
 from __future__ import annotations
 
 import argparse
-import base64
-import contextlib
 import datetime as dt
 import hashlib
+import importlib.util
 import json
-import os
 from pathlib import Path
 import re
-import tempfile
-from typing import Any, Callable, Iterator
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+import sys
+from typing import Any, Callable
+
+
+def _load_sibling_module(name: str) -> Any:
+    """Load a sibling script module by path so the helper stays runnable alone.
+
+    Bytecode caching is disabled while loading so that a read-only command
+    never writes a ``__pycache__`` directory into an installed plugin.
+    """
+    module_path = Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load sibling module: {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+snapshot_common = _load_sibling_module("snapshot_common")
+
+canonical_json = snapshot_common.canonical_json
+snapshot_digest = snapshot_common.snapshot_digest
+git_blob_sha = snapshot_common.git_blob_sha
+utc_now = snapshot_common.utc_now
+safe_relative_path = snapshot_common.safe_relative_path
+parse_json_content = snapshot_common.parse_json_content
+validate_file_record = snapshot_common.validate_file_record
+file_digest = snapshot_common.file_digest
+read_text_file = snapshot_common.read_text_file
+write_atomically = snapshot_common.write_atomically
+catalog_lock = snapshot_common.catalog_lock
+catalog_lock_path = snapshot_common.catalog_lock_path
+assert_target_unchanged = snapshot_common.assert_target_unchanged
+request_json = snapshot_common.request_json
+api_url = snapshot_common.api_url
+resolve_revision = snapshot_common.resolve_revision
+fetch_tree = snapshot_common.fetch_tree
+fetch_blob = snapshot_common.fetch_blob
+reuse_or_fetch_file = snapshot_common.reuse_or_fetch_file
 
 
 SCHEMA_VERSION = 1
@@ -42,38 +82,8 @@ BUNDLED_CATALOG_PATH = SKILL_ROOT / "assets" / "hallmark" / "catalog.json"
 BUNDLED_ALIASES_PATH = SKILL_ROOT / "assets" / "hallmark" / "aliases.json"
 
 
-class CatalogError(RuntimeError):
-    """A catalog is invalid, unavailable, or unsafe to replace."""
-
-
-def canonical_json(value: Any) -> bytes:
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-
-def snapshot_digest(snapshot: dict[str, Any]) -> str:
-    payload = dict(snapshot)
-    payload.pop("snapshot_sha256", None)
-    return hashlib.sha256(canonical_json(payload)).hexdigest()
-
-
-def git_blob_sha(content: str) -> str:
-    encoded = content.encode("utf-8")
-    header = f"blob {len(encoded)}\0".encode("ascii")
-    return hashlib.sha1(header + encoded).hexdigest()
-
-
-def utc_now() -> str:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
-
-
-def safe_relative_path(path: str) -> bool:
-    parts = Path(path).parts
-    return bool(path) and not Path(path).is_absolute() and ".." not in parts
+CatalogError = snapshot_common.SnapshotError
+"""A catalog is invalid, unavailable, or unsafe to replace."""
 
 
 def required_theme_path(slug: str) -> str:
@@ -86,13 +96,6 @@ def source_url(revision: str, path: str) -> str:
 
 def preview_url(slug: str) -> str:
     return f"{OFFICIAL_PREVIEW_ROOT}/{slug}/"
-
-
-def parse_json_content(content: str, description: str) -> Any:
-    try:
-        return json.loads(content)
-    except json.JSONDecodeError as error:
-        raise CatalogError(f"{description} is not valid JSON: {error.msg}") from error
 
 
 def validate_theme_index(index: Any) -> list[dict[str, Any]]:
@@ -138,21 +141,6 @@ def validate_theme_index(index: Any) -> list[dict[str, Any]]:
         seen_slugs.add(slug)
         validated.append(theme)
     return validated
-
-
-def validate_file_record(path: str, record: Any, maximum_bytes: int) -> None:
-    if not isinstance(record, dict) or set(record) != {"sha", "content"}:
-        raise CatalogError(f"{path} must contain only sha and content")
-    content = record["content"]
-    sha = record["sha"]
-    if not isinstance(content, str) or not isinstance(sha, str):
-        raise CatalogError(f"{path} has invalid content or blob hash")
-    if len(content.encode("utf-8")) > maximum_bytes:
-        raise CatalogError(f"{path} exceeds its size limit")
-    if not re.fullmatch(r"[0-9a-f]{40}", sha):
-        raise CatalogError(f"{path} has an invalid Git blob hash")
-    if git_blob_sha(content) != sha:
-        raise CatalogError(f"{path} differs from its recorded Git blob hash")
 
 
 def validate_catalog(snapshot: Any) -> dict[str, Any]:
@@ -231,14 +219,6 @@ def read_catalog(path: Path) -> dict[str, Any]:
     return catalog
 
 
-def catalog_file_digest(path: Path) -> str:
-    try:
-        content = path.read_bytes()
-    except OSError as error:
-        raise CatalogError(f"cannot read catalog bytes {path}: {error}") from error
-    return hashlib.sha256(content).hexdigest()
-
-
 def make_catalog(
     *,
     revision: str,
@@ -262,7 +242,7 @@ def make_catalog(
 
 def build_catalog_from_input(input_path: Path) -> dict[str, Any]:
     """Build a validated immutable snapshot from the supplied pinned input."""
-    source = parse_json_content(input_path.read_text(encoding="utf-8"), "upstream input")
+    source = parse_json_content(read_text_file(input_path, "upstream input"), "upstream input")
     if not isinstance(source, dict) or set(source) != {
         "repository",
         "ref",
@@ -289,111 +269,6 @@ def build_catalog_from_input(input_path: Path) -> dict[str, Any]:
     )
 
 
-def write_atomically(path: Path, content: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        dir=path.parent,
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(file_descriptor, "wb") as temporary_file:
-            temporary_file.write(content)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, path)
-        directory_descriptor = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory_descriptor)
-        finally:
-            os.close(directory_descriptor)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            temporary_path.unlink()
-        raise
-
-
-@contextlib.contextmanager
-def catalog_lock(lock_path: Path) -> Iterator[None]:
-    """Hold a non-stealing ownership lock for a catalog mutation."""
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as error:
-        raise CatalogError(f"catalog is locked by another owner: {lock_path}") from error
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as lock_file:
-            lock_file.write(f"pid={os.getpid()} created_at={utc_now()}\n")
-            lock_file.flush()
-            os.fsync(lock_file.fileno())
-        yield
-    finally:
-        with contextlib.suppress(FileNotFoundError):
-            lock_path.unlink()
-
-
-def request_json(url: str, timeout: float, maximum_bytes: int = MAX_INDEX_BYTES) -> dict[str, Any]:
-    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "sdlc-prototype"})
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            raw = response.read(maximum_bytes + 1)
-    except (HTTPError, URLError, TimeoutError, OSError) as error:
-        raise CatalogError(f"upstream request failed for {url}: {error}") from error
-    if len(raw) > maximum_bytes:
-        raise CatalogError(f"upstream response exceeded the JSON size limit: {url}")
-    value = parse_json_content(raw.decode("utf-8"), f"upstream response {url}")
-    if not isinstance(value, dict):
-        raise CatalogError(f"upstream response must be a JSON object: {url}")
-    return value
-
-
-def api_url(api_base_url: str, suffix: str) -> str:
-    base = api_base_url.rstrip("/")
-    if not base.startswith(("https://", "http://")):
-        raise CatalogError("api base URL must use HTTP(S)")
-    return f"{base}/repos/{UPSTREAM_REPOSITORY}/{suffix.lstrip('/')}"
-
-
-def resolve_revision(api_base_url: str, timeout: float) -> str:
-    commit = request_json(api_url(api_base_url, "commits/main"), timeout)
-    revision = commit.get("sha")
-    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise CatalogError("upstream main did not resolve to a full commit SHA")
-    return revision
-
-
-def fetch_tree(api_base_url: str, revision: str, timeout: float) -> dict[str, dict[str, Any]]:
-    payload = request_json(
-        api_url(api_base_url, f"git/trees/{revision}?recursive=1"),
-        timeout,
-        MAX_TREE_BYTES,
-    )
-    if payload.get("truncated"):
-        raise CatalogError("upstream tree was truncated")
-    entries = payload.get("tree")
-    if not isinstance(entries, list):
-        raise CatalogError("upstream tree is missing its entries")
-
-    tree: dict[str, dict[str, Any]] = {}
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise CatalogError("upstream tree contains an invalid entry")
-        path = entry.get("path")
-        sha = entry.get("sha")
-        size = entry.get("size")
-        if not isinstance(path, str) or not safe_relative_path(path):
-            raise CatalogError("upstream tree contains an unsafe path")
-        if entry.get("type") != "blob" or not isinstance(sha, str) or not re.fullmatch(
-            r"[0-9a-f]{40}", sha
-        ):
-            continue
-        if not isinstance(size, int) or size < 0:
-            raise CatalogError(f"upstream tree has an invalid blob size: {path}")
-        tree[path] = {"sha": sha, "size": size}
-    return tree
-
-
 def max_size_for_path(path: str) -> int:
     if path == LICENSE_PATH:
         return MAX_LICENSE_BYTES
@@ -402,31 +277,46 @@ def max_size_for_path(path: str) -> int:
     return MAX_THEME_BYTES
 
 
+def request_json(
+    url: str,
+    timeout: float,
+    maximum_bytes: int = MAX_INDEX_BYTES,
+) -> dict[str, Any]:
+    return snapshot_common.request_json(url, timeout, maximum_bytes, f"upstream response {url}")
+
+
+def api_url(api_base_url: str, suffix: str) -> str:
+    return snapshot_common.api_url(api_base_url, UPSTREAM_REPOSITORY, suffix)
+
+
+def resolve_revision(api_base_url: str, timeout: float) -> str:
+    return snapshot_common.resolve_revision(api_base_url, UPSTREAM_REPOSITORY, timeout)
+
+
+def fetch_tree(api_base_url: str, revision: str, timeout: float) -> dict[str, dict[str, Any]]:
+    return snapshot_common.fetch_tree(
+        api_base_url,
+        UPSTREAM_REPOSITORY,
+        revision,
+        timeout,
+        MAX_TREE_BYTES,
+    )
+
+
 def fetch_blob(
     api_base_url: str,
     tree: dict[str, dict[str, Any]],
     path: str,
     timeout: float,
 ) -> dict[str, str]:
-    if path not in tree:
-        raise CatalogError(f"upstream tree is missing required file: {path}")
-    metadata = tree[path]
-    if metadata["size"] > max_size_for_path(path):
-        raise CatalogError(f"upstream file exceeds its size limit: {path}")
-    payload = request_json(api_url(api_base_url, f"git/blobs/{metadata['sha']}"), timeout)
-    if payload.get("encoding") != "base64" or not isinstance(payload.get("content"), str):
-        raise CatalogError(f"upstream blob has unsupported encoding: {path}")
-    try:
-        encoded_content = payload["content"].replace("\n", "").replace("\r", "")
-        raw = base64.b64decode(encoded_content, validate=True)
-        content = raw.decode("utf-8")
-    except (ValueError, UnicodeDecodeError) as error:
-        raise CatalogError(f"upstream blob is not UTF-8 text: {path}") from error
-    if len(raw) > max_size_for_path(path):
-        raise CatalogError(f"upstream file exceeds its size limit: {path}")
-    if git_blob_sha(content) != metadata["sha"]:
-        raise CatalogError(f"upstream blob hash did not match its tree entry: {path}")
-    return {"sha": metadata["sha"], "content": content}
+    return snapshot_common.fetch_blob(
+        api_base_url,
+        UPSTREAM_REPOSITORY,
+        tree,
+        path,
+        timeout,
+        max_size_for_path(path),
+    )
 
 
 def reuse_or_fetch_file(
@@ -438,12 +328,16 @@ def reuse_or_fetch_file(
     timeout: float,
     fetched_paths: list[str],
 ) -> dict[str, str]:
-    current = current_files.get(path)
-    if current is not None and path in tree and current["sha"] == tree[path]["sha"]:
-        return current
-    record = fetch_blob(api_base_url, tree, path, timeout)
-    fetched_paths.append(path)
-    return record
+    return snapshot_common.reuse_or_fetch_file(
+        path=path,
+        current_files=current_files,
+        tree=tree,
+        api_base_url=api_base_url,
+        repository=UPSTREAM_REPOSITORY,
+        timeout=timeout,
+        maximum_bytes=max_size_for_path(path),
+        fetched_paths=fetched_paths,
+    )
 
 
 def prepare_updated_catalog(
@@ -540,20 +434,11 @@ def cache_status_path(cache_dir: Path) -> Path:
     return cache_dir / "hallmark-refresh-status.json"
 
 
-def catalog_lock_path(target_path: Path) -> Path:
-    """Return the one ownership lock path for a normalized catalog target."""
-    normalized_target = target_path.expanduser().resolve()
-    return normalized_target.with_name(f".{normalized_target.name}.lock")
-
-
 def read_cache_status(cache_dir: Path) -> dict[str, Any] | None:
     path = cache_status_path(cache_dir)
     if not path.exists():
         return None
-    try:
-        value = parse_json_content(path.read_text(encoding="utf-8"), "refresh status")
-    except OSError as error:
-        raise CatalogError(f"cannot read refresh status {path}: {error}") from error
+    value = parse_json_content(read_text_file(path, "refresh status"), "refresh status")
     if not isinstance(value, dict) or set(value) != {
         "checked_at",
         "revision",
@@ -607,7 +492,13 @@ def refresh_catalog(
     cache_dir: Path | None = None,
     before_replace: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Synchronize one cache or explicit bundled target, preserving prior bytes on failure."""
+    """Synchronize one cache or explicit bundled target, preserving prior bytes on failure.
+
+    ``before_replace`` is invoked immediately before the refresh commits, so a
+    caller can observe what a concurrent edit does to the result.
+    """
+    if target_path.is_symlink():
+        raise CatalogError(f"refusing to refresh a symlinked target: {target_path}")
     current = read_catalog(target_path if target_path.exists() else base_catalog_path)
     lock_path = catalog_lock_path(target_path)
     with catalog_lock(lock_path):
@@ -620,15 +511,12 @@ def refresh_catalog(
             timeout=timeout,
         )
         changed = candidate["snapshot_sha256"] != current["snapshot_sha256"]
+        if before_replace is not None:
+            before_replace()
+        # A concurrent edit to the target invalidates this refresh whether or not
+        # the upstream content changed, so the check runs before every write.
+        assert_target_unchanged(target_path, original_target_digest, subject="catalog")
         if changed:
-            if before_replace is not None:
-                before_replace()
-            target_still_exists = target_path.exists()
-            latest_target_digest = (
-                catalog_file_digest(target_path) if target_still_exists else None
-            )
-            if latest_target_digest != original_target_digest:
-                raise CatalogError("catalog changed during refresh; refusing to overwrite local edits")
             write_atomically(target_path, canonical_json(candidate) + b"\n")
         if cache_dir is not None:
             write_refresh_status(cache_dir, candidate)
@@ -642,7 +530,7 @@ def normalize_text(value: str) -> str:
 
 def read_aliases(path: Path) -> dict[str, list[str]]:
     try:
-        value = parse_json_content(path.read_text(encoding="utf-8"), "local aliases")
+        value = parse_json_content(read_text_file(path, "local aliases"), "local aliases")
     except OSError as error:
         raise CatalogError(f"cannot read local aliases {path}: {error}") from error
     if not isinstance(value, dict) or set(value) != {"schema_version", "aliases"}:

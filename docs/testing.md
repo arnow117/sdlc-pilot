@@ -18,6 +18,8 @@ git diff --check
 - [共享场景](../scripts/test_scenarios.py)：六个初始仓库、参考操作及正确和错误结果断言；按需人工验收、批准型重记与发布登记的可观察行为断言；
 - [contrast](../scripts/test_contrast_check.py)：颜色解析、对比度和 CLI；
 - [Hallmark catalog](../scripts/test_hallmark_catalog.py)：目录、召回、同步及失败保护。
+- [Unslop snapshot](../scripts/test_unslop_snapshot.py)：随包方法快照的固定 revision、纳入清单、原子同步、只读命令与失败保护；含无效 UTF-8、孤立代理项、base64 信封上限、字节码残留、并发修改、符号链接锁与上游删除的回归用例。
+- [原型路由](../scripts/test_prototype_routing.py)：精修入口的召回词、四类请求分流、Hallmark 与普通修复旧入口的边界；只检查路由文字，不证明真实 Agent 判断。
 - [vibe test 核心](../scripts/test_vibe_test.py)：离线 oracle、反例、合成报告、统计与路径保护；
 - [vibe test host](../scripts/test_vibe_host.py)：受控回调、原生字段映射、预算及评分绑定的 stub 合同。
 - [安全扫描依赖探针](../scripts/test_security_dependency.py)：隔离 PATH 中的缺失、候选和重名情况；检查不执行候选程序、不输出凭据，不能证明真实扫描或 Agent 提醒行为。

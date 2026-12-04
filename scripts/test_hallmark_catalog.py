@@ -182,6 +182,16 @@ class CatalogFixture(unittest.TestCase):
     def cache_bytes(self) -> bytes:
         return catalog_helper.cache_catalog_path(self.cache_dir).read_bytes()
 
+    def run_cli(self, *arguments: str) -> dict[str, object]:
+        completed = subprocess.run(
+            [sys.executable, str(HELPER_PATH), *arguments],
+            check=True,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        return json.loads(completed.stdout)
+
 
 class BundledCatalogTests(unittest.TestCase):
     def test_bundled_catalog_has_fifty_valid_themes_and_provenance(self) -> None:
@@ -278,17 +288,85 @@ class BundledCatalogTests(unittest.TestCase):
         self.assertIn("# Cobalt", catalog["files"][cobalt_path]["content"])
 
 
-class SyncCatalogTests(CatalogFixture):
-    def run_cli(self, *arguments: str) -> dict[str, object]:
+class CatalogRobustnessTests(CatalogFixture):
+    """Regressions for the shared snapshot mechanics found by an independent review."""
+
+    def test_invalid_utf8_refresh_status_is_treated_as_stale_instead_of_crashing(self) -> None:
+        self.refresh()
+        status_path = catalog_helper.cache_status_path(self.cache_dir)
+        status_path.write_bytes(b'{"checked_at": "\xff\xfe invalid"}')
+
+        status = self.run_cli("status", "--cache-dir", str(self.cache_dir))
+        self.assertTrue(status["check_due"])
+        self.assertIsNone(status["cache_status"])
+        self.assertTrue(any("status" in warning.lower() for warning in status["warnings"]))
+
+    def test_a_large_supported_theme_downloads_through_the_base64_envelope(self) -> None:
+        """A file inside the decoded size limit must survive the base64 JSON envelope."""
+        large_theme = "x" * (55 * 1024)
+        self.remote.add_revision("1" * 40, remote_files([self.alpha], {"alpha": large_theme}))
+
+        summary = self.refresh()
+
+        self.assertTrue(summary["changed"])
+        catalog = catalog_helper.read_catalog(
+            catalog_helper.cache_catalog_path(self.cache_dir)
+        )
+        self.assertEqual(
+            theme_document(self.alpha, large_theme),
+            catalog["files"][catalog_helper.required_theme_path("alpha")]["content"],
+        )
+
+    def test_a_read_only_command_leaves_no_bytecode_in_the_installed_package(self) -> None:
+        """A read-only helper must not write into the directory it is installed in."""
+        installed = self.temporary_directory / "installed-plugin"
+        shutil.copytree(
+            Path(__file__).resolve().parent.parent / "skills",
+            installed / "skills",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        helper = installed / "skills" / "sdlc-prototype" / "scripts" / "hallmark_catalog.py"
+
         completed = subprocess.run(
-            [sys.executable, str(HELPER_PATH), *arguments],
+            [sys.executable, str(helper), "status"],
             check=True,
-            cwd=ROOT,
             capture_output=True,
             text=True,
         )
-        return json.loads(completed.stdout)
+        self.assertIn("4f6a46c6dc325d40ab268c93e25c7b96676ebccd", completed.stdout)
+        self.assertEqual(
+            [],
+            sorted(str(path.relative_to(installed)) for path in installed.rglob("__pycache__")),
+        )
 
+    def test_an_unchanged_refresh_still_refuses_a_concurrently_edited_target(self) -> None:
+        """The concurrency check must run even when the upstream content did not change."""
+        self.refresh()
+        previous = self.cache_bytes()
+        target_path = catalog_helper.cache_catalog_path(self.cache_dir)
+        edited = self.temporary_directory / "concurrent-edit.json"
+        edited.write_bytes(previous + b"\n")
+
+        with self.assertRaises(catalog_helper.CatalogError):
+            self.refresh(before_replace=lambda: target_path.write_bytes(edited.read_bytes()))
+        self.assertEqual(edited.read_bytes(), self.cache_bytes())
+
+    def test_the_lock_stays_inside_the_named_cache_when_the_catalog_is_a_symlink(self) -> None:
+        """A symlinked cache catalog must not move the lock outside the named cache."""
+        outside = self.temporary_directory / "outside"
+        outside.mkdir()
+        outside_catalog = outside / "hallmark-catalog.json"
+        outside_catalog.write_text("{}\n", encoding="utf-8")
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        linked = catalog_helper.cache_catalog_path(self.cache_dir)
+        linked.symlink_to(outside_catalog)
+
+        lock_path = catalog_helper.catalog_lock_path(linked)
+        self.assertEqual(self.cache_dir.resolve(), lock_path.parent.resolve())
+        self.assertNotEqual(outside.resolve(), lock_path.parent.resolve())
+
+
+class SyncCatalogTests(CatalogFixture):
     def test_cli_exercises_help_status_recall_show_update_and_check(self) -> None:
         help_result = subprocess.run(
             [sys.executable, str(HELPER_PATH), "--help"],

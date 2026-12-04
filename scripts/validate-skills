@@ -434,6 +434,8 @@ for test_file in \
   scripts/test_scenarios.py \
   scripts/test_contrast_check.py \
   scripts/test_hallmark_catalog.py \
+  scripts/test_unslop_snapshot.py \
+  scripts/test_prototype_routing.py \
   scripts/test_vibe_test.py \
   scripts/test_vibe_host.py \
   scripts/test_security_dependency.py; do
