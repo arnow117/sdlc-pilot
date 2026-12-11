@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "从需求澄清到软件发布的 Agent 技能集合",
-    "version": "10.3.0"
+    "version": "10.3.1"
   },
   "plugins": [
     {
       "name": "sdlc-pilot",
       "source": "./",
       "description": "用 Agent 澄清需求、拆分任务、验证和发布软件。通过 Git 共享项目进度与设计记录。",
-      "version": "10.3.0",
+      "version": "10.3.1",
       "author": {
         "name": "arnow117"
       },
