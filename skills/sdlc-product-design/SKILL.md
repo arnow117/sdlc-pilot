@@ -73,3 +73,11 @@ state。缺少会改变范围的产品决定时返回问题，不猜测推进。
 产品侧只执行 `capture-requirement` 和 `mark-requirement-ready`。它可以用 `product-projection` 查看研发进度，但不修改 Feature、Task、验证、评审或发布状态。
 
 产品规则发生实质变化时，先更新产品上下文；已经发布的能力通常新建 Requirement，不改写已完成记录。
+
+## 可选方法
+
+- 需要逐轮澄清一个含糊的需求时，使用[苏格拉底式提问](references/prompts/socratic.txt)。
+- 需要从目标和硬约束重审已有方案时，使用[第一性原理](references/prompts/first-principles.txt)。
+- 需要从其他领域寻找可迁移的解法时，使用[跨领域借解](references/prompts/cross-domain.txt)。
+
+模板来源为卡兹克的[12 个常用 Prompt](https://mp.weixin.qq.com/s/NAdhdFrUq9-BKelqzqpwBQ)。
