@@ -28,7 +28,7 @@ state。缺少会改变范围的产品决定时返回问题，不猜测推进。
 - `project.md` 列出的、当前 commit 已验证的长期目标/产品文档；缺失时记录 `none`，不臆造方向。
 - `.sdlc-v1/context/<requirement-id>.product.md`。
 
-若 Requirement 尚不存在，先创建产品上下文，再调用 `capture-requirement` 并保存 `product_context_ref`。
+若 Requirement 尚不存在，先按[需求捕获](../sdlc-backlog/SKILL.md#捕获需求)建立捕获稿，再按当前模式请求或执行 `capture-requirement` 并保存 `product_context_ref`。
 
 ## 产品上下文结构
 
@@ -50,6 +50,7 @@ state。缺少会改变范围的产品决定时返回问题，不猜测推进。
    [阶段协议的判断边界](../sdlc/references/stage-agent-protocol.md#judgment-boundary)处理需由人决定的事项，包括尚无确认来源或
    明确委托的实质主观视觉方向。可先展示候选，依赖选择的验收待确认。需要外部事实时按[调研上下文](../sdlc/references/research-context.md)
    记录决策问题、来源和证据范围；已确认来源、明确委托的选择和普通低风险默认值不重复询问。
+   在展开详细规格前执行[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)，按反馈选择下一步。需要借原型做决定时，在这一步就使用第 1 步选定的方法。
 4. 行为设计：用 Given/When/Then 和例子覆盖主路径、失败路径、权限与边界。
 5. 领域澄清：建立统一语言，识别实体、值、规则、不变量和归属边界。
 6. 体验设计：明确状态、反馈、空态、错误、无障碍和跨端差异。涉及页面、组件、表单、导航、空态、loading/error
@@ -79,5 +80,7 @@ state。缺少会改变范围的产品决定时返回问题，不猜测推进。
 - 需要逐轮澄清一个含糊的需求时，使用[苏格拉底式提问](references/prompts/socratic.txt)。
 - 需要从目标和硬约束重审已有方案时，使用[第一性原理](references/prompts/first-principles.txt)。
 - 需要从其他领域寻找可迁移的解法时，使用[跨领域借解](references/prompts/cross-domain.txt)。
+
+- 其余原文由[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)按问题选用，包括多路径探索、双向钢人论证、最小实验、反向拆解与事实核查。
 
 模板来源为卡兹克的[12 个常用 Prompt](https://mp.weixin.qq.com/s/NAdhdFrUq9-BKelqzqpwBQ)。

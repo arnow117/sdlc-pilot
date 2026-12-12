@@ -53,7 +53,7 @@ start-feature → add-task → set-task-status
 → record-validation → record-review → record-release
 ```
 
-1. 规划：先按 `sdlc-plan` 评估复用现有实现或成熟依赖，再按软件交付生命周期的执行纪律处理假设与歧义，把产品验收条件映射到设计和 Task，写入研发上下文；同时标明 usage 入口、故事和参数来源是否受影响。
+1. 规划：在 [Plan 的复用评估](../sdlc-plan/SKILL.md#流程)中处理[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，把产品验收条件映射到设计和 Task，写入研发上下文；同时标明 usage 入口、故事和参数来源是否受影响。
 2. 实现：依赖就绪的 Task 才开始；默认先写失败测试，再实现最小改动，并同步受影响的 usage 文档。
 3. 调试：用假设和最小实验定位问题，避免无依据地连续改动。
 4. 验证：运行与 diff 相符的检查；对于受影响的使用路径，按全局 usage 入口实际操作并记录范围，再把通过结果绑定到当前集成 commit。

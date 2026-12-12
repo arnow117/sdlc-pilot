@@ -35,6 +35,8 @@ description: >
 3. 创建 `.sdlc-v1/context/<requirement-id>.product.md`，按 [PRODUCT.md](../sdlc/references/templates/PRODUCT.md) 中适用于需求捕获的章节、标题层级和顺序起草。
    在首稿标题之后、首个章节之前，用用户熟悉的说法概括本轮拟交付的内容、用户的主要操作、影响操作的关键约束和可观察的成功结果。按内容写成一句话或几条短条目。开篇涉及尚未确认的事项时，注明待确认。详细规则按模板各定义一次，其他位置按需引用。
 
+   新构想按[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)保留捕获稿。范围、规则或验收尚无依据时标待讨论，候选放入未决问题。仅登记时到捕获为止。
+
    捕获正文至少包含以下内容。
 
    - 原始请求与问题；
@@ -80,7 +82,7 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
 
 ## 需求澄清与 ready
 
-调用 `sdlc-product-design` 或 `sdlc-spec` 完善产品上下文。满足以下条件后执行：
+调用 `sdlc-product-design` 或 `sdlc-spec` 完善产品上下文。按 [Spec 完成条件](../sdlc-spec/SKILL.md#完成条件)核对收敛确认等依据后，编排模式由主 Agent 执行，独立模式才直接执行：
 
 ```bash
 python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \

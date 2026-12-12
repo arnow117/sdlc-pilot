@@ -20,6 +20,8 @@ distilled-from: [Zts0hg/codexspec]
 
 ## 输入
 
+直接从新想法开始且尚未登记时，先按[需求捕获](../sdlc-backlog/SKILL.md#捕获需求)建立捕获稿和引用，再进入本阶段。编排中由主 Agent 安排捕获。已有目标不明确或恢复时引用缺失，先核对原记录，避免重复登记。
+
 - `product-projection --requirement-id <REQ-id>` 返回的 Requirement。
 - Requirement 的 `product_context_ref`。
 - 必要时读取 `.sdlc-v1/project.md` 了解产品与工程边界。
@@ -36,6 +38,7 @@ distilled-from: [Zts0hg/codexspec]
 4. 先复用已确认的来源和明确委托的选择，再按[尽早处理实质产品选择](../sdlc/references/lifecycles/product-design.md#尽早处理实质产品选择)和
    [阶段协议的判断边界](../sdlc/references/stage-agent-protocol.md#judgment-boundary)提出需要人决定的少量问题；需要外部事实时按[调研上下文](../sdlc/references/research-context.md)
    记录问题、约束和证据范围，不把普通实现默认值或已经给出的答案重问一遍。
+   先按[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)核对适用的确认依据；有缺口时从对应问题继续讨论，必要时提前展示第 2 步选定的原型。
 5. 用 Given/When/Then 或具体例子覆盖主路径、失败路径和边界。
 6. 明确术语、业务规则、不变量、体验约束和非功能要求。
 7. 将结论直接写回 `product_context_ref` 指向的 Markdown；按
@@ -50,6 +53,8 @@ distilled-from: [Zts0hg/codexspec]
    mode 才直接调用 CLI。
 
 ## 完成条件
+
+- 适用的产品探索已有可追溯的收敛确认，正式范围与最新反馈一致。
 
 - 需求描述的是产品行为，不是预先指定的实现方案。
 - 每条关键规则至少有一个可验证例子。

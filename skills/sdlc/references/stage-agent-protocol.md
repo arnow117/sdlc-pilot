@@ -327,7 +327,8 @@ Agent dispatch rather than three separate Backlog, Spec, and Plan dispatches. Th
 main Agent still makes product decisions and accepts results; the preparation Agent
 does the actual stage work using the target repository's configured Sol role when
 that routing applies. Qualification requires one repository and module, explicit
-user authorization, a settled product direction, and a bounded delivery scope.
+user authorization, a settled product direction (including applicable
+[convergence evidence](lifecycles/product-design.md#产品探索与收敛)), and a bounded delivery scope.
 There must be no unresolved `needs_selection` result for the selected target,
 unanswered material product choice, pending prototype confirmation, missing
 external authorization, or complex interface, migration, concurrency, recovery, or
@@ -506,14 +507,20 @@ contract do not create an additional user-approval step.
 
 Before a product or spec stage expands a long specification or dispatches work
 that depends on a choice, reuse facts from the user request and accessible
-confirmed sources. Ask early only when a user journey, product form,
+confirmed sources. Apply [product exploration](lifecycles/product-design.md#产品探索与收敛)
+before drafting a formal spec and check its confirmation source before accepting
+Spec or requesting ready, including direct calls and preparation batches.
+For an unclear scenario, ask one question at a time without suggesting an answer.
+For an open direction, show distinct possibilities without ranking them or
+recommending a winner. Wait for feedback before narrowing the options.
+Once the direction is clear, ask about remaining choices only when a user journey, product form,
 permission/privacy rule, key business rule, scope, or acceptance condition has
 material alternatives. Keep it targeted: normally one to three questions, each
 with a recommendation, principal trade-off, and the work it affects. Routine,
 reversible implementation defaults remain within the existing authorization and
 do not become a product questionnaire.
 
-The product child returns its verified facts, options, recommendation, affected
+The product child returns its verified facts, options, recommendation when applicable, affected
 work, and an explicit missing decision through its existing host message or
 result (normally `unresolved_items`). It does not add a result status, field,
 inbox, or waiting state. The main Agent asks the user, then passes the answer to
@@ -543,7 +550,8 @@ recommended defaults and confirm exceptions only. For example, when an API
 already specifies that empty strings are rejected, adding that validation is not
 re-asked; changing it to accept them with undefined meaning is asked first.
 
-When decisions are required, group independent material questions that can be
+During discovery and divergence, follow [Early product choices](#early-product-choices)
+instead of the recommendation and grouping rules below. When decisions are required, group independent material questions that can be
 judged together; ask complex or dependent choices one at a time when that makes
 the decision clearer. Each names the person or owner who should decide it, and
 carries the completed analysis, a recommendation, the principal trade-offs, and
