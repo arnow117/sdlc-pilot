@@ -10,6 +10,12 @@ contexts retain their current roles.
 
 ## Reading map
 
+先读当前主阶段入口，按下表定位适用条款。直接调用、编排派工和准备批次中的各阶段都遵循同一读取方式。
+
+- 入口里的链接用于定位。生命周期方法按本次动作读对应小节，先看标题和触发条件，进入下一步再补读。已确认的局部修正沿用现有决定和针对性检查，不预读相邻阶段、整套模板或可选方法。
+- 同一会话复用仍适用的原文。交接给新执行者时给出可访问的路径和小节，保留必要事实与边界。范围、风险或依赖变化时补读受影响条款；无法定位或证据不足时扩大到上级章节或原文。
+- 必需的输入、权限与停止条件、原型召回、适用的角色与验证要求仍按原规则核对。简写、节选和已有摘要都不免除这些检查。恢复按 §6。
+
 | 需要确定 | 权威小节 |
 |---|---|
 | 谁拥有状态与决定；orchestrated / standalone；能否再派一层；加载哪个运行时适配 | [§1](#1-authority-modes-and-layer-boundary)；层级边界 [T3 layer boundary](#t3-layer-boundary)；模型职责 [Model responsibilities](#model-responsibilities-and-specialist-lenses)；适配选择 [Runtime selection](#runtime-selection) |
@@ -508,8 +514,9 @@ contract do not create an additional user-approval step.
 Before a product or spec stage expands a long specification or dispatches work
 that depends on a choice, reuse facts from the user request and accessible
 confirmed sources. Apply [product exploration](lifecycles/product-design.md#产品探索与收敛)
-before drafting a formal spec and check its confirmation source before accepting
-Spec or requesting ready, including direct calls and preparation batches.
+before drafting a formal spec and check that its confirmation covers the actual
+scope, including explicit exclusions, before accepting Spec or requesting ready.
+This applies to direct calls and preparation batches.
 For an unclear scenario, ask one question at a time without suggesting an answer.
 For an open direction, show distinct possibilities without ranking them or
 recommending a winner. Wait for feedback before narrowing the options.

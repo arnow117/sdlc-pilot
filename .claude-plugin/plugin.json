@@ -1,6 +1,6 @@
 {
   "name": "sdlc-pilot",
-  "version": "11.0.0",
+  "version": "11.1.0",
   "description": "用 Agent 澄清需求、拆分任务、验证和发布软件。通过 Git 共享项目进度与设计记录。",
   "author": {
     "name": "arnow117"

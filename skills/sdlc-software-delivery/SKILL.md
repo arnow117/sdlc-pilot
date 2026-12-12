@@ -7,8 +7,8 @@ description: >
 
 # sdlc-software-delivery
 
-本技能回答“如何可靠地实现、验证和发布产品意图”。详细方法见
-[`lifecycles/software-delivery.md`](../sdlc/references/lifecycles/software-delivery.md)。
+本技能回答“如何可靠地实现、验证和发布产品意图”。按[阶段阅读索引](../sdlc/references/stage-agent-protocol.md#reading-map)选读
+[`lifecycles/software-delivery.md`](../sdlc/references/lifecycles/software-delivery.md)。以 §0 为基础，规划读 §1、§5，设计风险按需展开 §2–4。实现读 §6，有取舍或依赖时回看[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)。调试、验证、评审和发布分别在用到时读 §7–10。
 涉及用户可见操作时，各阶段还必须加载其中的
 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)。
 规划、实现与评审还按当前阶段加载其中的

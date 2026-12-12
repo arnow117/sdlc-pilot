@@ -17,8 +17,12 @@ description: >
 
 ## 入口
 
+先看结果是否依赖其他接口的行为。若正确性、权限或恢复依赖接口没有明说的保证，先读[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，核实前提再决定能交付什么。代码短也不能省去这一步。
+
+仅修正已确认的局部内容，已有材料足以核对改动与不变项且无需项目操作时，直接交付改动和具体检查，不另查方法文档。项目 Task 的必读输入、写入前核对和必做检查不变。可按链接锚点合并读取当前所需小节。
+
 1. 读取 `feature-projection --feature-id <feature-id>`。
-2. 读取 `engineering_context_ref` 与 `product_context_ref`。
+2. 读取 `engineering_context_ref` 与 `product_context_ref`。按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读实现方法，沿用已确认的计划和验证范围，不重走规划。
 3. 核对登记 branch、实际 worktree 根目录、当前显式本地 branch 与完整 HEAD。登记不一致时不自行 checkout 或编辑
    state；由主 Agent 按 [`lightweight-runtime.md` 的开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)
    完成同 Feature 写入者交接、工程上下文决定和受控修正后，用实际 worktree 重新发送完整 brief。
@@ -45,7 +49,7 @@ description: >
    standalone mode 才直接调用 CLI。
 2. 复述本次交付结果、交回条件和对应产品验收条件；承接 Task 内的已规划增量时，保留完整 Task 尚未满足的完成条件。
 3. 写明会影响实现或验收的假设；高风险歧义先确认，低风险默认值说明后继续。
-   若 Task 承接[关键假设验证](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，先执行计划中的检查，能用首个契约测试验证时合并进行。核对实际结果再继续依赖实现；区分功能尚未实现的预期红灯和设计前提被证伪。
+   先执行 Task 承接的前置检查。实现中发现新依赖时按入口判断是否需要补验。前提满足判据才继续依赖实现，区分功能尚未实现的预期红灯和前提被证伪。
 4. 优先写失败测试；确认失败原因与目标行为一致。涉及持久化时，按实际格式和边界尽早覆盖风险：
    - 文本编码才检查严格 UTF-8 和孤立 surrogate；
    - JSON 解码才检查损坏或过深输入；
@@ -80,4 +84,4 @@ description: >
 
 ## 完成输出
 
-返回已完成 Task、变更摘要、测试结果、尚未完成或被阻塞的 Task；若存在可查看的真实增量，附上上述入口和证据事实。全部 Task 为 `done` 后进入 `sdlc-validate`。
+返回已完成 Task、变更摘要、测试结果、尚未完成或被阻塞的 Task。按 [§6 实现](../sdlc/references/lifecycles/software-delivery.md#6-实现tdd)处理局部修正，用一句话交代具体检查和结果，不能运行就写明未运行和可直接核对的预期。涉及选型时简述重评信号，暂停时说清恢复条件。若存在可查看的真实增量，附上上述入口和证据事实。全部 Task 为 `done` 后进入 `sdlc-validate`。

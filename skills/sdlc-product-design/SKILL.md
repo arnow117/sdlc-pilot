@@ -8,8 +8,8 @@ distilled-from: [Zts0hg/codexspec]
 
 # sdlc-product-design
 
-本技能回答“为什么做、给谁做、系统对外表现什么行为”。详细方法见
-[`lifecycles/product-design.md`](../sdlc/references/lifecycles/product-design.md)。
+本技能回答“为什么做、给谁做、系统对外表现什么行为”。按[阶段阅读索引](../sdlc/references/stage-agent-protocol.md#reading-map)选读
+[`lifecycles/product-design.md`](../sdlc/references/lifecycles/product-design.md)。场景或选择开放时读 §1，确认和修订读 §6–7。已确认的局部修正直接核对受影响的范围与验收。展开具体规格时再取 §2–5 的相关方法。
 
 ## Orchestrated mode
 

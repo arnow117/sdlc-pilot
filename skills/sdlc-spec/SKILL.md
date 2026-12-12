@@ -29,7 +29,7 @@ distilled-from: [Zts0hg/codexspec]
 
 ## 流程
 
-1. 加载 `sdlc-product-design` 和 [`lifecycles/product-design.md`](../sdlc/references/lifecycles/product-design.md)。
+1. 按 [`sdlc-product-design` 入口](../sdlc-product-design/SKILL.md)选读当前动作所需方法。复用本轮已核验的材料。
 2. 原型召回与选择：展开场景、规则和验收条件前，先读包内 [`sdlc-prototype`](../sdlc-prototype/SKILL.md) 的技能入口和
    [sdlc-prototype 包内适配](../sdlc/references/integrations/product-prototype.md)，按其唯一选择策略得出使用原型方法、
    复用已确认足够的基线、说明依据后跳过三者之一，并把判断与依据写回既有产品上下文或当前 brief。召回不依赖用户点名
@@ -54,8 +54,7 @@ distilled-from: [Zts0hg/codexspec]
 
 ## 完成条件
 
-- 适用的产品探索已有可追溯的收敛确认，正式范围与最新反馈一致。
-
+- 按[产品确认](../sdlc/references/lifecycles/product-design.md#6-产品确认)核对收敛来源，正式范围及排除项与最新反馈一致。
 - 需求描述的是产品行为，不是预先指定的实现方案。
 - 每条关键规则至少有一个可验证例子。
 - 范围内、范围外、异常行为和依赖均明确。

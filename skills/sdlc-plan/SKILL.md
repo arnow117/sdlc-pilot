@@ -29,7 +29,7 @@ Feature 特有发现留在工程上下文，产品行为更新产品上下文；
 
 ## 流程
 
-1. 加载 `sdlc-software-delivery` 和 [`lifecycles/software-delivery.md`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)；用户可见改动标明受影响的 usage 入口、故事/场景、参数来源和实际使用验证范围，内部改动则记录不适用理由。涉及跨 Feature 长期有效的架构约束时，按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)定位适用条目、确认来源和当前范围；本阶段不批准长期正文。
+1. 按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读规划方法；用户可见改动按 [§11](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)标明受影响的 usage 入口、故事/场景、参数来源和实际使用验证范围，内部改动则记录不适用理由。涉及跨 Feature 长期有效的架构约束时，按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)定位适用条目、确认来源和当前范围；本阶段不批准长期正文。
 2. 选择 Feature ID 与实际工作分支。登记 branch 后若需改到另一实际开发 worktree，遵循
    [`lightweight-runtime.md` 的开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)：
    先记录工程决定和预期 HEAD，由主 Agent 在同一 Feature 写入者交接后受控执行；不要在当前有效方案中把 branch

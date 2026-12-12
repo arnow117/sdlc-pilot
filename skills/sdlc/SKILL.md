@@ -82,7 +82,7 @@ Git 保存历史并负责跨 clone 同步。状态变化可以与相关文档或
 | Feature 已验证 | `sdlc-review` | validation commit、diff、角色卡 |
 | Feature 已评审 | `sdlc-ship` | 已验证 commit、部署配置 |
 
-产品阶段加载 `sdlc-product-design` 的方法；研发阶段加载 `sdlc-software-delivery` 的方法。每次只加载一个主技能。角色卡由
+每次只加载一个主技能。按[阶段阅读索引](references/stage-agent-protocol.md#reading-map)取用 `sdlc-product-design` 或 `sdlc-software-delivery` 的相关方法。角色卡由
 [`role-routing.md`](references/role-routing.md) 根据 `project.md` 的 surface map、当前上下文和 Git diff 选择；只有明确相关时才补充角色。
 
 两个正交命令不改变阶段定义：
