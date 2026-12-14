@@ -2,9 +2,11 @@
 """Contract tests for the Git-tracked lightweight lifecycle state."""
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -136,7 +138,583 @@ class LifecycleFixture(unittest.TestCase):
         }
 
 
+class RepositoryDiscoveryTest(LifecycleFixture):
+    def cli(self, *args: str, repo: Path | None = None) -> tuple[int, dict]:
+        process = subprocess.run(
+            [sys.executable, "-B", str(HERE / "lifecycle_state.py"), "--repo", str(repo or self.repo), *args],
+            capture_output=True, text=True,
+        )
+        return process.returncode, json.loads(process.stdout) if process.stdout else {"error": process.stderr}
+
+    def component(self, name: str, requirement: str) -> Path:
+        root = self.repo / name
+        root.mkdir()
+        # Construct the pre-root-entry format for read-only discovery tests.
+        with mock.patch.object(lifecycle_state, "_require_normal_layout"):
+            lifecycle_state.initialize(root)
+            ref = self.context("product", root=root)
+            lifecycle_state.capture_requirement(repo=root, requirement_id=requirement, title=requirement,
+                                                product_context_ref=ref)
+        return root
+
+    def test_explicit_selection_does_not_probe_unrelated_tracked_component(self) -> None:
+        self.component("good", "REQ-good")
+        self.component("bad", "REQ-bad")
+        self.git("add", "good", "bad")
+        original = lifecycle_state._path_present
+        bad_git = self.repo.resolve() / "bad/.git"
+
+        def path_present(path: Path) -> bool:
+            if path == bad_git:
+                raise PermissionError("unrelated component is inaccessible")
+            return original(path)
+
+        with mock.patch.object(lifecycle_state, "_path_present", side_effect=path_present):
+            selected = lifecycle_state.discover(self.repo, requirement_id="REQ-good", component="good")
+            self.assertEqual((selected["result"], selected.get("owner")), ("resolved", "good"))
+            self.assertEqual(lifecycle_state.discover(self.repo)["result"], "blocked")
+            with self.assertRaises((lifecycle_state.LifecycleStateError, PermissionError)):
+                lifecycle_state.initialize(self.repo)
+
+    def test_overview_exact_lookup_and_read_only_guard(self) -> None:
+        first = self.component("alpha", "REQ-one")
+        second = self.component("beta", "REQ-two")
+        self.git("add", "alpha")
+        before = (self.state_bytes(root=first), self.state_bytes(root=second), self.git("status", "--porcelain").stdout,
+                  self.git("ls-files", "--stage").stdout)
+        code, overview = self.cli("discover")
+        self.assertEqual(code, 0)
+        self.assertEqual([scope["path"] for scope in overview["scopes"]], ["alpha", "beta"])
+        self.assertEqual([scope["tracked"] for scope in overview["scopes"]], [True, False])
+        self.assertEqual(self.cli("discover", "--requirement-id", "REQ-one")[1]["owner"], "alpha")
+        self.assertEqual(self.cli("discover", "--requirement-id", "123")[1]["result"], "full_id_required")
+        self.assertEqual(self.cli("discover", "--requirement-id", "REQ-missing")[1]["result"], "not_found")
+        self.assertEqual(self.cli("init")[0], 2)
+        self.assertFalse((self.repo / ".sdlc-v1").exists())
+        self.assertEqual(before, (self.state_bytes(root=first), self.state_bytes(root=second),
+                                  self.git("status", "--porcelain").stdout, self.git("ls-files", "--stage").stdout))
+
+    def test_ambiguity_damage_and_explicit_selection(self) -> None:
+        first = self.component("alpha", "REQ-same")
+        second = self.component("beta", "REQ-same")
+        code, result = self.cli("discover", "--requirement-id", "REQ-same")
+        self.assertEqual((code, result["result"], result["matches"]), (1, "needs_selection", ["alpha", "beta"]))
+        (second / ".sdlc-v1/state.json").write_text("{broken")
+        code, result = self.cli("discover", "--requirement-id", "REQ-same")
+        self.assertEqual((code, result["result"], result["matches"]), (2, "blocked", ["alpha"]))
+        self.assertEqual(self.cli("discover", "--requirement-id", "REQ-same", "--component", "alpha")[1]["owner"], "alpha")
+        for path in ("./alpha", "alpha/..", "/alpha", "alpha/", "ALPHA"):
+            self.assertEqual(self.cli("discover", "--component", path)[0], 2, path)
+        (self.repo / "link").symlink_to(first, target_is_directory=True)
+        self.assertEqual(self.cli("discover", "--component", "link")[0], 2)
+        self.assertEqual(self.cli("discover", repo=first)[0], 2)
+
+    def test_tracked_missing_unmerged_nested_and_root(self) -> None:
+        first = self.component("alpha", "REQ-one")
+        self.git("add", "alpha")
+        self.git("commit", "-m", "track component")
+        state = first / ".sdlc-v1/state.json"
+        original = state.read_bytes()
+        state.unlink()
+        self.assertEqual(self.cli("discover")[1]["failures"][0]["path"], "alpha")
+        state.write_bytes(original)
+        nested = self.repo / "nested"
+        test_support.initialize_git_repo(nested, readme="nested")
+        lifecycle_state.initialize(nested)
+        self.assertEqual([s["path"] for s in self.cli("discover")[1]["scopes"]], ["alpha"])
+        # Root state may coexist with components when it already exists.
+        (self.repo / ".sdlc-v1").mkdir()
+        (self.repo / ".sdlc-v1/state.json").write_text(json.dumps(lifecycle_state._empty_state()))
+        self.assertEqual([s["path"] for s in self.cli("discover")[1]["scopes"]], [".", "alpha"])
+        self.assertEqual(self.cli("discover", "--component", ".")[1]["scopes"][0]["path"], ".")
+        self.git("update-index", "--force-remove", "alpha/.sdlc-v1/state.json")
+        oid = self.git("hash-object", "-w", "--", "alpha/.sdlc-v1/state.json").stdout.strip()
+        subprocess.run(["git", "-C", str(self.repo), "update-index", "--index-info"],
+                       input=f"100644 {oid} 1\talpha/.sdlc-v1/state.json\n", text=True, check=True)
+        self.assertEqual(self.cli("discover", "--requirement-id", "REQ-one")[1]["result"], "blocked")
+
+    def test_empty_init_and_non_git_single_scope(self) -> None:
+        self.assertEqual(self.cli("discover")[1]["scopes"], [])
+        self.assertEqual(self.cli("init")[0], 0)
+        standalone = self.base / "standalone"
+        standalone.mkdir()
+        shutil.copytree(self.repo / ".sdlc-v1", standalone / ".sdlc-v1")
+        code, result = self.cli("discover", repo=standalone)
+        self.assertEqual((code, result["git"], result["scopes"][0]["path"]), (0, "none", "."))
+
+
+class ProseWritePathTest(LifecycleFixture):
+    cli = RepositoryDiscoveryTest.cli
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.initialize_state()
+        self.state_dir = self.repo / ".sdlc-v1"
+
+    def test_default_rejects_standard_directory_and_project_symlinks(self) -> None:
+        outside = self.base / "outside"
+        outside.mkdir()
+        for relative in ("context", "checkpoints", "project.md"):
+            target = self.state_dir / relative
+            with self.subTest(relative=relative):
+                target.symlink_to(outside if relative != "project.md" else outside / "missing")
+                try:
+                    code, _ = self.cli("check-write")
+                    self.assertEqual(code, 2)
+                    self.assertEqual(list(outside.iterdir()), [])
+                finally:
+                    target.unlink()
+                target.symlink_to(outside / "missing", target_is_directory=relative != "project.md")
+                try:
+                    self.assertEqual(self.cli("check-write")[0], 2)
+                finally:
+                    target.unlink()
+        code, layout = self.cli("check-write")
+        self.assertEqual(code, 0)
+        self.assertNotIn("checked", layout)
+
+    def test_default_rejects_case_alias_of_standard_directory(self) -> None:
+        alias = self.state_dir / "Context"
+        alias.mkdir()
+        self.assertEqual(self.cli("check-write")[0], 2)
+        alias.rmdir()
+        self.assertEqual(self.cli("check-write")[0], 0)
+
+    def test_identity_snapshot_tracks_each_existing_and_missing_component(self) -> None:
+        relative = ".sdlc-v1/context/nested/item.md"
+        code, first = self.cli("check-write", "--path", relative)
+        self.assertEqual(code, 0, first)
+        self.assertEqual(first["checked"][-1], {"path": ".sdlc-v1/context", "exists": False})
+        context = self.state_dir / "context"
+        context.mkdir()
+        code, second = self.cli("check-write", "--path", relative)
+        self.assertEqual(code, 0, second)
+        self.assertEqual(second["checked"][-2]["ino"], context.stat().st_ino)
+        self.assertEqual(second["checked"][-1], {"path": ".sdlc-v1/context/nested", "exists": False})
+        nested = context / "nested"
+        nested.mkdir()
+        leaf = nested / "item.md"
+        leaf.write_text("original", encoding="utf-8")
+        code, third = self.cli("check-write", "--path", relative)
+        self.assertEqual(code, 0, third)
+        self.assertEqual(third["checked"][-1]["ino"], leaf.stat().st_ino)
+        self.assertEqual(leaf.read_text(), "original")
+
+    def test_explicit_path_rejects_case_alias_and_leaf_symlinks(self) -> None:
+        context = self.state_dir / "context"
+        context.mkdir()
+        leaf = context / "Item.md"
+        leaf.write_text("original", encoding="utf-8")
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/item.md")[0], 2)
+        link = context / "link.md"
+        link.symlink_to(leaf)
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/link.md")[0], 2)
+        link.unlink()
+        link.symlink_to(context / "missing.md")
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/link.md")[0], 2)
+        self.assertEqual(leaf.read_text(), "original")
+
+    def test_project_hardlink_is_rejected(self) -> None:
+        project = self.state_dir / "project.md"
+        outside = self.base / "external.md"
+        outside.write_text("untouched", encoding="utf-8")
+        os.link(outside, project)
+        self.assertEqual(self.cli("check-write")[0], 2)
+        self.assertEqual(outside.read_text(), "untouched")
+
+    def test_explicit_existing_and_missing_prose_paths(self) -> None:
+        project = self.state_dir / "project.md"
+        project.write_text("existing", encoding="utf-8")
+        for relative in (".sdlc-v1/project.md", ".sdlc-v1/context/REQ-x.product.md",
+                         ".sdlc-v1/context/nested/REQ-x.md", ".sdlc-v1/checkpoints/FEAT-x.md"):
+            with self.subTest(relative=relative):
+                code, result = self.cli("check-write", "--path", relative)
+                self.assertEqual((code, result.get("result")), (0, "writable"), result)
+                self.assertEqual(result.get("path"), relative)
+        self.assertFalse((self.state_dir / "context").exists())
+        self.assertFalse((self.state_dir / "checkpoints").exists())
+        self.assertEqual(project.read_text(), "existing")
+
+    def test_explicit_path_rejects_ambiguous_and_non_prose_paths(self) -> None:
+        paths = ("", "/.sdlc-v1/project.md", "./.sdlc-v1/project.md", ".sdlc-v1//project.md",
+                 ".sdlc-v1/context/../project.md", ".sdlc-v1/context/./a.md",
+                 ".sdlc-v1\\context\\a.md", ".sdlc-v1/state.json", ".sdlc-v1/project.md/file.md",
+                 ".sdlc-v1/context/a.json", ".sdlc-v1/context", ".sdlc-v1/other/a.md",
+                 ".sdlc-v1/context/a\nb.md")
+        for relative in paths:
+            with self.subTest(relative=relative):
+                self.assertEqual(self.cli("check-write", "--path", relative)[0], 2)
+        self.assertEqual(self.cli("check-write")[0], 0)
+
+    def test_explicit_path_rejects_nested_links_and_nonregular_leaves(self) -> None:
+        context = self.state_dir / "context"
+        context.mkdir()
+        outside = self.base / "outside"
+        outside.mkdir()
+        sentinel = outside / "sentinel.md"
+        sentinel.write_text("unchanged", encoding="utf-8")
+        link = context / "nested"
+        link.symlink_to(outside, target_is_directory=True)
+        self.assertEqual(self.cli("check-write")[0], 0)
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/nested/sentinel.md")[0], 2)
+        link.unlink()
+        link.symlink_to(outside / "missing", target_is_directory=True)
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/nested/new.md")[0], 2)
+        link.unlink()
+        leaf = context / "linked.md"
+        os.link(sentinel, leaf)
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/linked.md")[0], 2)
+        leaf.unlink()
+        leaf.mkdir()
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/linked.md")[0], 2)
+        leaf.rmdir()
+        os.mkfifo(leaf)
+        self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/linked.md")[0], 2)
+        self.assertEqual(sentinel.read_text(), "unchanged")
+
+    def test_explicit_rejects_nonwritable_existing_file(self) -> None:
+        context = self.state_dir / "context"
+        context.mkdir()
+        leaf = context / "readonly.md"
+        leaf.write_text("untouched", encoding="utf-8")
+        leaf.chmod(0o444)
+        before = self.state_bytes()
+        try:
+            self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/readonly.md")[0], 2)
+            self.assertEqual(leaf.read_text(), "untouched")
+            self.assertEqual(self.state_bytes(), before)
+        finally:
+            leaf.chmod(0o644)
+
+    def test_explicit_missing_parent_requires_creatable_ancestor(self) -> None:
+        context = self.state_dir / "context"
+        context.mkdir()
+        context.chmod(0o555)
+        try:
+            self.assertEqual(self.cli("check-write", "--path", ".sdlc-v1/context/nested/new.md")[0], 2)
+        finally:
+            context.chmod(0o755)
+        self.assertFalse((context / "nested").exists())
+
+
+class RepositoryRootSafetyTest(LifecycleFixture):
+    def test_case_variant_state_paths_block_init_from_disk_index_and_head(self) -> None:
+        aliases = ("app/.SDLC-V1/state.json", "app/.sdlc-v1/STATE.JSON", ".SDLC-V1/State.Json")
+        for number, (alias, source) in enumerate((a, b) for a in aliases for b in ("disk", "index", "head")):
+            with self.subTest(alias=alias, source=source):
+                repo = self.base / f"case-{number}"
+                test_support.initialize_git_repo(repo, readme="case aliases")
+                marker = repo / alias
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+                if source != "disk":
+                    test_support.git(repo, "add", "--", alias)
+                    test_support.git(repo, "commit", "-m", "track alias")
+                    marker.unlink()
+                    if source == "head":
+                        test_support.git(repo, "update-index", "--force-remove", "--", alias)
+                before = marker.read_bytes() if marker.exists() else None
+                with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+                    lifecycle_state.initialize(repo)
+                self.assertIn(alias, json.dumps(error.exception.details))
+                self.assertEqual(marker.read_bytes() if marker.exists() else None, before)
+                self.assertFalse((repo / ".sdlc-v1/state.json").exists() and source != "disk")
+
+    def test_case_variant_component_blocks_existing_root_write(self) -> None:
+        self.initialize_state()
+        marker = self.repo / "app/.SDLC-V1/STATE.JSON"
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        before = self.state_bytes()
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.check_write(self.repo)
+        self.assertIn("app/.SDLC-V1/STATE.JSON", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(), before)
+
+    cli = RepositoryDiscoveryTest.cli
+    component = RepositoryDiscoveryTest.component
+
+    def assert_init_preserves_missing_tracked_state(self, *, committed: bool, staged_delete: bool = False) -> None:
+        self.initialize_state()
+        ref = self.context("preserved-product")
+        self.git("add", ".sdlc-v1/state.json")
+        if committed:
+            self.git("commit", "-m", "track root state")
+        state = self.repo / ".sdlc-v1/state.json"
+        before_state = state.read_bytes()
+        repeated = subprocess.run([sys.executable, "-B", str(HERE / "lifecycle_state.py"),
+                                   "--repo", str(self.repo), "init"], capture_output=True, text=True)
+        self.assertEqual(repeated.returncode, 2, repeated.stderr)
+        self.assertIn("state-already-initialized", repeated.stderr)
+        self.assertEqual(state.read_bytes(), before_state)
+        state.unlink()
+        if staged_delete:
+            self.git("rm", "--cached", ".sdlc-v1/state.json")
+        index = self.repo / ".git/index"
+        before_index = index.read_bytes()
+        before_context = (self.repo / ref).read_bytes()
+        result = subprocess.run([sys.executable, "-B", str(HERE / "lifecycle_state.py"),
+                                 "--repo", str(self.repo), "init"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+        self.assertIn(str(state), result.stderr)
+        self.assertIn("recover", result.stderr.lower())
+        self.assertFalse(state.exists())
+        self.assertEqual(index.read_bytes(), before_index)
+        self.assertEqual((self.repo / ref).read_bytes(), before_context)
+
+    def test_init_rejects_missing_staged_root_state(self) -> None:
+        self.assert_init_preserves_missing_tracked_state(committed=False)
+
+    def test_init_rejects_missing_committed_root_state(self) -> None:
+        self.assert_init_preserves_missing_tracked_state(committed=True)
+
+    def test_init_rejects_missing_root_state_deleted_from_index(self) -> None:
+        self.assert_init_preserves_missing_tracked_state(committed=True, staged_delete=True)
+
+    def test_root_and_legacy_layout_block_writes_without_changing_state_or_index(self) -> None:
+        self.initialize_state()
+        ref = self.context("root-product")
+        lifecycle_state.capture_requirement(repo=self.repo, requirement_id="REQ-root", title="Root",
+                                            product_context_ref=ref)
+        self.git("add", ".sdlc-v1")
+        self.git("commit", "-m", "root state")
+        component = self.component("legacy", "REQ-legacy")
+        paths = [self.repo / ".sdlc-v1/state.json", component / ".sdlc-v1/state.json",
+                 self.repo / ".git/index", self.repo / ref]
+        before = [p.read_bytes() for p in paths]
+        for root, command in ((self.repo, ["mark-requirement-ready", "--requirement-id", "REQ-root"]),
+                              (component, ["mark-requirement-ready", "--requirement-id", "REQ-legacy"]),
+                              (component, ["init"])):
+            code, _ = self.cli(*command, repo=root)
+            self.assertEqual(code, 2)
+        self.assertEqual([p.read_bytes() for p in paths], before)
+        self.assertEqual(self.cli("product-projection", "--requirement-id", "REQ-legacy", repo=component)[0], 0)
+
+    def test_head_index_disk_and_pending_marker_block(self) -> None:
+        self.initialize_state()
+        ref = self.context("root-product")
+        lifecycle_state.capture_requirement(repo=self.repo, requirement_id="REQ-root", title="Root",
+                                            product_context_ref=ref)
+        self.git("add", ".sdlc-v1")
+        self.git("commit", "-m", "root state")
+        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
+        pending.write_text("incomplete")
+        before = self.state_bytes()
+        self.assertEqual(self.cli("mark-requirement-ready", "--requirement-id", "REQ-root")[0], 2)
+        self.assertEqual(self.cli("init")[0], 2)
+        self.assertEqual(self.cli("status")[0], 0)
+        self.assertEqual(self.state_bytes(), before)
+        pending.unlink()
+        self.git("rm", "--cached", ".sdlc-v1/state.json")
+        index_before = (self.repo / ".git/index").read_bytes()
+        self.assertEqual(self.cli("discover")[0], 2)
+        self.assertEqual(self.cli("mark-requirement-ready", "--requirement-id", "REQ-root")[0], 2)
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index_before)
+        self.assertEqual(self.state_bytes(), before)
+
+    def assert_unreadable_legacy_blocks_write(self, *, initialized: bool) -> None:
+        if initialized:
+            self.initialize_state()
+            ref = self.context("write-product")
+            state_before = self.state_bytes()
+            context_before = (self.repo / ref).read_bytes()
+        legacy = self.repo / "legacy" / ".sdlc-v1"
+        legacy.mkdir(parents=True)
+        (legacy / "state.json").write_text(json.dumps(lifecycle_state._empty_state()))
+        index_before = (self.repo / ".git/index").read_bytes()
+        legacy.chmod(0)
+        try:
+            command = ["capture-requirement", "--id", "REQ-write", "--title", "write",
+                       "--product-context-ref", ref] if initialized else ["init"]
+            result = subprocess.run([sys.executable, "-B", str(HERE / "lifecycle_state.py"),
+                                     "--repo", str(self.repo), *command], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+            self.assertIn("legacy/.sdlc-v1", result.stderr)
+            for args in (("discover",), ("discover", "--component", "legacy")):
+                code, result_data = self.cli(*args)
+                self.assertEqual(code, 2, result_data)
+                self.assertIn("legacy/.sdlc-v1", json.dumps(result_data))
+            if initialized:
+                self.assertEqual(self.cli("check-write")[0], 2)
+            self.assertEqual((self.repo / ".git/index").read_bytes(), index_before)
+            if initialized:
+                self.assertEqual(self.state_bytes(), state_before)
+                self.assertEqual((self.repo / ref).read_bytes(), context_before)
+            else:
+                self.assertFalse((self.repo / ".sdlc-v1").exists())
+        finally:
+            legacy.chmod(0o755)
+
+    def test_unreadable_untracked_legacy_blocks_init(self) -> None:
+        self.assert_unreadable_legacy_blocks_write(initialized=False)
+
+    def test_unreadable_untracked_legacy_blocks_capture(self) -> None:
+        self.assert_unreadable_legacy_blocks_write(initialized=True)
+
+    def test_check_write_requires_healthy_root_without_pending_migration(self) -> None:
+        self.initialize_state()
+        state_before = self.state_bytes()
+        index_before = (self.repo / ".git/index").read_bytes()
+        self.assertEqual(self.cli("check-write")[0], 0)
+        directory = self.repo / ".sdlc-v1"
+        directory.chmod(0o555)
+        try:
+            self.assertEqual(self.cli("check-write")[0], 2)
+        finally:
+            directory.chmod(0o755)
+        project = directory / "project.md"
+        project.symlink_to(self.repo / "README.md")
+        try:
+            self.assertEqual(self.cli("check-write")[0], 2)
+        finally:
+            project.unlink()
+        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
+        pending.write_text("pending")
+        try:
+            self.assertEqual(self.cli("check-write")[0], 2)
+        finally:
+            pending.unlink()
+        legacy = self.component("legacy", "REQ-legacy")
+        self.assertEqual(self.cli("check-write")[0], 2)
+        self.assertEqual(self.cli("check-write", repo=legacy)[0], 2)
+        self.assertEqual(self.state_bytes(), state_before)
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index_before)
+
+    def test_gitlink_and_nested_repository_are_excluded(self) -> None:
+        self.initialize_state()
+        ref = self.context("root-product")
+        lifecycle_state.capture_requirement(repo=self.repo, requirement_id="REQ-root", title="Root",
+                                            product_context_ref=ref)
+        self.git("add", ".sdlc-v1")
+        self.git("commit", "-m", "root state")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},submodule")
+        component = self.repo / "submodule" / ".sdlc-v1"
+        component.mkdir(parents=True)
+        (component / "state.json").write_text(json.dumps(lifecycle_state._empty_state()))
+        nested = self.repo / "nested"
+        test_support.initialize_git_repo(nested, readme="nested")
+        lifecycle_state.initialize(nested)
+        self.assertEqual([item["path"] for item in self.cli("discover")[1]["scopes"]], ["."])
+        self.assertEqual(self.cli("discover", "--component", "submodule")[0], 2)
+        self.assertEqual(self.cli("discover", "--component", "nested")[0], 2)
+        self.assertEqual(self.cli("mark-requirement-ready", "--requirement-id", "REQ-root")[0], 0)
+
+    def test_broken_git_and_symlink_state_fail_closed(self) -> None:
+        self.initialize_state()
+        state = self.repo / ".sdlc-v1/state.json"
+        saved = state.read_bytes()
+        state.unlink()
+        state.symlink_to(self.repo / "README.md")
+        self.assertEqual(self.cli("discover")[0], 2)
+        self.assertEqual(self.cli("mark-requirement-ready", "--requirement-id", "REQ-root")[0], 2)
+        state.unlink()
+        state.write_bytes(saved)
+        broken = self.base / "broken"
+        broken.mkdir()
+        (broken / ".git").write_text("gitdir: /missing/invalid\n")
+        self.assertEqual(self.cli("discover", repo=broken)[0], 2)
+        self.assertEqual(self.cli("init", repo=broken)[0], 2)
+        self.assertFalse((broken / ".sdlc-v1").exists())
+        corrupt = self.base / "corrupt-head"
+        corrupt.mkdir()
+        subprocess.run(["git", "-C", str(corrupt), "init", "-q"], check=True)
+        ref = subprocess.run(["git", "-C", str(corrupt), "symbolic-ref", "HEAD"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        ref_path = corrupt / ".git" / ref
+        ref_path.parent.mkdir(parents=True, exist_ok=True)
+        ref_path.write_text("1" * 40 + "\n")
+        self.assertEqual(self.cli("discover", repo=corrupt)[0], 2)
+        self.assertEqual(self.cli("init", repo=corrupt)[0], 2)
+        self.assertFalse((corrupt / ".sdlc-v1").exists())
+
+    def test_worktree_lock_serializes_new_writer(self) -> None:
+        self.initialize_state()
+        ref = self.context("root-product")
+        lifecycle_state.capture_requirement(repo=self.repo, requirement_id="REQ-root", title="Root",
+                                            product_context_ref=ref)
+        lock = self.repo / ".git" / lifecycle_state._WORKTREE_LOCK
+        with lock.open("r+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            process = subprocess.Popen([sys.executable, "-B", str(HERE / "lifecycle_state.py"),
+                                        "--repo", str(self.repo), "mark-requirement-ready",
+                                        "--requirement-id", "REQ-root"],
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    process.communicate(timeout=0.3)
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+            out, err = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 0, (out, err))
+        self.assertEqual(lifecycle_state.load(self.repo)["requirements"]["REQ-root"]["status"], "ready")
+
+
+
+
 class LifecycleStateTest(LifecycleFixture):
+    def test_branch_maintenance_keeps_root_only_contract_in_legacy_layout(self) -> None:
+        self.prepare_branch_migration()
+        component = self.repo / "component"
+        shutil.copytree(self.repo / ".sdlc-v1", component / ".sdlc-v1")
+        before = self.state_bytes(root=component)
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "branch-migration-repository-root-mismatch"):
+            lifecycle_state.migrate_feature_branch(**dict(self.migration_arguments(), repo=component))
+        result = lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertEqual(result["repo_root"], str(self.repo.resolve()))
+        self.assertEqual(self.state_bytes(root=component), before)
+
+    def test_missing_tracked_component_blocks_branch_maintenance(self) -> None:
+        self.prepare_branch_migration()
+        relative = "app/.sdlc-v1/state.json"
+        marker = self.repo / relative
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        self.git("add", "--", relative)
+        self.git("commit", "-m", "Track legacy component state")
+        marker.unlink()
+        before = self.state_bytes()
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertIn("app", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(), before)
+        self.assertFalse(marker.exists())
+
+    def test_unmerged_component_blocks_branch_maintenance(self) -> None:
+        self.prepare_branch_migration()
+        relative = "app/.sdlc-v1/state.json"
+        marker = self.repo / relative
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        blob = self.git("hash-object", "-w", "--", relative).stdout.strip()
+        subprocess.run(["git", "-C", str(self.repo), "update-index", "--index-info"],
+                       input=f"100644 {blob} 1\t{relative}\n", text=True, check=True, capture_output=True)
+        before = self.state_bytes()
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertIn("app", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_case_variant_state_blocks_branch_maintenance(self) -> None:
+        self.prepare_branch_migration()
+        marker = self.repo / "app/.SDLC-V1/STATE.JSON"
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        before = self.state_bytes()
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertIn("app/.SDLC-V1/STATE.JSON", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_pending_migration_blocks_branch_maintenance(self) -> None:
+        self.prepare_branch_migration()
+        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
+        pending.write_text("pending", encoding="utf-8")
+        before = self.state_bytes()
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "repo-migration-pending"):
+            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertEqual(self.state_bytes(), before)
+
     """Contract tests for the pre-fingerprint lifecycle behaviors."""
 
     def test_state_load_preserves_supported_timezone_spellings(self) -> None:

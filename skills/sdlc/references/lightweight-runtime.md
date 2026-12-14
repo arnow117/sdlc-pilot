@@ -37,9 +37,29 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> init
 python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> status
 ```
 
-已有源码的项目随后运行 `sdlc-onboard` 创建 `project.md`。若 `init` 报告旧版 sdlc-pilot Git hook（错误已列出 hook 名与
+`<repo>` 必须是实际 Git 工作树根。只有没有旧状态的根可初始化；普通状态写入要求唯一健康根状态。正文写入前取得独占写权，并逐个目标执行 `check-write --path <相对根的正文路径>`；不带 `--path` 的检查只证明当时的布局条件，不能证明目标可写。具体条件及身份重查见下节。已有源码的项目随后运行 `sdlc-onboard` 创建 `project.md`。若 `init` 报告旧版 sdlc-pilot Git hook（错误已列出 hook 名与
 hooks 目录），只有确认对应文件是旧 sdlc-pilot 运行时的拷贝时，才人工删除并重新初始化；文件含团队自有逻辑或无法确认
 归属时保持现状并停止，人工检查并保留团队逻辑后再处理，不自动覆盖或删除团队 hooks。
+
+### 生命周期正文写入条件
+
+创建或更新每个 `.sdlc-v1` 正文或检查点前，先取得实际工作树的独占写权，以 Git 根分别执行：
+
+```bash
+python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <根> check-write --path .sdlc-v1/context/<文件>.md
+```
+
+`--path` 接受相对根的 `.sdlc-v1/project.md`，或 `.sdlc-v1/context/`、`.sdlc-v1/checkpoints/` 下的 Markdown 正文；
+不接受 state、其他目录、绝对路径、越界、别名或歧义路径。退出 0 且 `writable` 才能继续。命令逐层检查实际目录项，
+拒绝符号链接（含悬空链接）和非普通或多链接叶文件；允许缺失的正常父级，但只检查最近已存在父级的创建权限。
+返回的 `checked` 逐项提供存在状态及设备、inode、模式、链接数，用于身份比较；首个不存在路径之后的部分尚未检查。
+检查本身不创建正文或父目录，返回后也不持锁。独占写者必须逐层安全创建缺失目录并在每步后重查；新建文件应使用
+排他且不跟随链接的创建方式或等效机制。目标或祖先的身份、存在状态、权限或布局发生非预期变化时停止并重新核对，
+不能以旧的 `writable` 当作写权。保持独占直至写入完成。
+
+不带 `--path` 时只检查根布局及标准正文入口，并拒绝标准目录或 `project.md` 的链接；它不证明任何具体目标安全。
+旧组件、混合或未知布局、未结清迁移和权限失败均停止普通正文写入。`discover` 不能代替写入检查；纯只读查询、
+审计和恢复定位无需此检查，也不得为查询自动初始化。分支登记迁移的外部交接证据见 [§5.1](#51-开发分支登记迁移)。
 
 ## 4. 产品侧
 
@@ -110,8 +130,8 @@ Task 仍为 `done` 时，`next` 仍是 validate，用于补充证据或解决环
 ### 5.1 开发分支登记迁移
 
 Feature 的 `branch` 是协作登记，不是 checkout 指令。登记与实际开发 worktree 不一致时，主 Agent 或独立维护者先让同一
-Feature 的活动写入者交接或停止，并在该 Feature 工程上下文的实施决定/证据中预先保存迁移决定、完整参数、原因和预期
-HEAD；随后才可在实际目标 worktree 执行：
+Feature 的活动写入者交接或停止。正常可写布局按[正文写入条件](#生命周期正文写入条件)检查后，在该 Feature 工程上下文的
+实施决定/证据中预先保存迁移决定、完整参数、原因和预期 HEAD；随后才可在实际目标 worktree 执行：
 
 ```bash
 python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
@@ -128,7 +148,18 @@ branch 和完整 HEAD 必须与参数匹配。它拒绝 detached/unborn checkout
 既有 state 锁、staged/unmerged 拒绝、文件身份检查和原子替换继续适用；锁内再次检查旧登记与 worktree 身份。成功时只修改
 目标 Feature 的 `branch` 和 `updated_at`，返回旧/新 branch、实际 HEAD、规范根目录、原因、时间和工程上下文引用，不重置
 Task、validation、review 或 release。写入前的拒绝保持 state 不变；原子替换后的目录 fsync 或 CLI 输出失败可能已经写入，必须
-先只读查询 state 与 Git 再恢复，不能把错误退出自动重试为旧值迁移。成功后把返回的实际结果追加到同一工程上下文。
+先只读查询 state 与 Git 再恢复，不能把错误退出自动重试为旧值迁移。成功后，正常可写布局按正文写入条件检查，
+把返回的实际结果追加到同一工程上下文。
+
+确认是旧组件与健康根并存的混合布局时，普通正文仍不可写；若没有未结清的仓库迁移且目标根、分支、HEAD、
+state 和工程上下文身份均已核实，先在既有外部交接证据中保存相同的预决策、完整参数、原因和预期 HEAD，
+再执行根 `migrate-feature-branch`，并在该外部证据中记录实际回执和必要的只读核对。不得为此绕过 pending 标记、
+未知身份或不可可靠枚举的路径；相关情况先停止并恢复。布局恢复可写、通过正文写入条件后，将决定与实际回执补记到
+工程上下文并引用原外部交接证据。外部证据不改变 state 的唯一权威或授权要求。
+
+显式根 `migrate-feature-branch` 在锁内检查整个实际工作树的状态布局：任一组件状态索引冲突、非规范别名、
+跟踪状态缺失、无法枚举或其他身份未知情形均阻断；pending 标记仍阻断。仅因存在身份已确认且健康的旧组件而形成混合布局，
+不阻止根登记维护；按上文保留外部审计证据。
 
 查询和现有 validation/review/release 不要求登记 branch 与当前 checkout 一致；它们仍按被验证实现 commit 的既有规则判断。
 若迁移后的实现不同，review/release 仍会要求适用的重新验证，不能借迁移绕过版本检查。
@@ -303,3 +334,32 @@ state，跨机器消费指纹记录前先同步工具版本。
 ```
 
 若两台机器同时修改 `state.json`，使用普通 Git 合并冲突流程处理；不要另外生成第二份状态文件。
+# 仓库发现与归属定位
+
+从已选 Git 工作树的实际根执行 `python3 <sdlc-pilot>/scripts/lifecycle_state.py --repo <根> discover`。
+该只读查询包含根、已跟踪及本地未跟踪状态，排除独立嵌套 Git 仓库、Gitlink 和符号链接目录；无 Git 时只查所给目录。
+`scopes` 的 `path` 相对该根（`.` 为根），含 `tracked`、`readable`、计数和现有 `next` 摘要；故障列在 `failures`。
+
+可加 `--requirement-id <完整ID>` 或 `--feature-id <完整ID>`，两者互斥；可加 `--component <精确相对路径>` 限定单一归属，
+单独使用则只查看该归属。组件路径区分大小写，`.` 表示根，不接受绝对路径、别名、`..` 或符号链接目录。
+定位严格匹配 ID，不补前缀或推断短号。只有 `resolved` 返回单一 `owner`，将根与 owner 拼成绝对路径，再用该路径调用原有
+`--repo ... product-projection` 或 `feature-projection`。无 Git 的既有单根查询仍可使用。
+
+| result | 退出码 | 操作 |
+| --- | --- | --- |
+| `overview` / `resolved` | 0 | 展示并选择；已解析归属可按请求继续。 |
+| `needs_selection` | 1 | 从 `matches` 明确选择组件后重查。 |
+| `not_found` / `full_id_required` | 1 | 核对完整 ID 或组件。 |
+| `blocked` | 2 | 检查 `failures` 路径；可显式查询健康组件，不能把其他匹配当成全仓唯一。 |
+
+例如先查询 `discover --requirement-id REQ-example`；若两处同名，确认后加 `--component packages/app`，再使用
+`--repo <根>/packages/app product-projection --requirement-id REQ-example`。旧组件归属仅供显式只读检查及受控仓库迁移；普通写入须先完成受控迁移并使用唯一健康根状态。新跨组件
+需求只在根状态登记；在该 Feature 的工程上下文列出参与组件、范围和验收，保留各组件独立构建。
+例如同一 Feature 涉及 `packages/app` 与 `packages/service`：记录完整共同 Git HEAD、必要依赖版本、两个组件各自的检查命令和结果、
+以及跨组件联合场景命令和结果。缺任一证据或混用不同 HEAD 时不得通过；参与组件输入在后续提交变化后重新验证相关组件及联合场景。
+
+大小写非规范的 `.sdlc-v1/state.json` 变体按实际路径报告并阻止写入，须先检查和恢复；
+显式选择只读组件时不探测无关组件，但全仓写入检查仍覆盖所有组件。
+
+根 `init` 在发现已有或可疑组件状态或无法可靠枚举时退出 2，不创建根状态；先检查报出的路径。仅当用户授权且真正空白时初始化。
+查询、定位和拒绝初始化不会迁移或合并状态。`migrate-feature-branch` 以 Git 工作树根为目标，并按 §5.1 检查全仓状态冲突和身份；未结清仓库迁移期间所有写入均停止。写入共用工作树 Git dir 内的 `sdlc-worktree.lock`；仓库迁移须持锁建立并清理 `sdlc-repo-migration-pending` 标记。标记存在时只读检查，不手动删除，应先核对迁移回执和恢复程序。Backlog/Board 不将组件投影冒充全仓进度；无 Git 单目录保留只读兼容。正式验证仍遵循现有 Git 和证据条件。

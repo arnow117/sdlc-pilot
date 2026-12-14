@@ -9,6 +9,8 @@ updated: 2026-09-05
 
 # sdlc-review — 多角色代码评审
 
+如需创建或更新 `.sdlc-v1` 正文或检查点，先按[生命周期正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)取得独占写权并对每个目标通过根 `check-write --path <相对根的目标>`；纯只读查询与审计无需此检查。
+
 > CodexSpec 的评审输入与范围方法改编自其固定版本
 > [change-review.md](https://github.com/Zts0hg/codexspec/blob/d76d358a9f79a9b131bb2eccb85670e5d81b7dca/templates/review-code/change-review.md)。
 

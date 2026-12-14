@@ -7,6 +7,8 @@ description: >
 
 # sdlc-software-delivery
 
+如需创建或更新 `.sdlc-v1` 正文或检查点，先按[生命周期正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)取得独占写权并对每个目标通过根 `check-write --path <相对根的目标>`；纯只读查询与审计无需此检查。
+
 本技能回答“如何可靠地实现、验证和发布产品意图”。按[阶段阅读索引](../sdlc/references/stage-agent-protocol.md#reading-map)选读
 [`lifecycles/software-delivery.md`](../sdlc/references/lifecycles/software-delivery.md)。以 §0 为基础，规划读 §1、§5，设计风险按需展开 §2–4。实现读 §6，有取舍或依赖时回看[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)。调试、验证、评审和发布分别在用到时读 §7–10。
 涉及用户可见操作时，各阶段还必须加载其中的

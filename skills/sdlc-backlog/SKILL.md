@@ -7,6 +7,8 @@ description: >
 
 # sdlc-backlog — Requirement intake
 
+如需创建或更新 `.sdlc-v1` 正文或检查点，先按[生命周期正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)取得独占写权并对每个目标通过根 `check-write --path <相对根的目标>`；纯只读查询与审计无需此检查。
+
 本技能维护多个 Requirement，但不做工程实现。
 
 ## Orchestrated mode

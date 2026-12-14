@@ -41,15 +41,17 @@ Git 保存历史并负责跨 clone 同步。状态变化可以与相关文档或
 
 仅要求存量代码审计、体检或改进建议时，先进入 `sdlc-backlog` 的“存量代码审计来源”，按其中引用的方法只读分析；不因审计自动 init、创建 Requirement 或开始交付。已有 tracked 目标的查询、实现与正式评审仍服从当前阶段。选中维护结果并进入生命周期后，再执行下列初始化和项目测绘步骤。
 
+普通正文写入前取得工作树独占写权，以实际 Git 根对每个目标执行 `lifecycle_state.py --repo <根> check-write --path <相对根的目标>`；退出 0 且返回 `writable` 才继续，比较返回的路径身份并在身份、权限或布局变化时重查。无 `--path` 只证明当时的布局条件；返回后不持锁。具体检查和安全创建见[正文写入条件](references/lightweight-runtime.md#生命周期正文写入条件)。恢复已选 Feature 同样适用。
+
 恢复已选且未完成的 Feature 时直接按[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)开始；以下通用启动步骤不先于该恢复路径执行。
 明确选中某个 Feature 且其交付或登记回执尚待核对时，即使投影已为 `released`、`next` 为 `done`，
 也先按[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)读取可用检查点，
 再按[未决交付恢复](../sdlc-ship/SKILL.md#先恢复未决交付)只读核对该操作和现行状态；这不是重启已完成 Feature，也不自行重复交付或登记。
 
-1. 确认目标仓库和请求范围。仅查询进度时只读已有状态及其引用；状态不存在就如实报告，不 init、不自动进入执行阶段。
+1. 确认目标仓库和请求范围。已选归属或显式组件沿用其精确查询；否则在所选 Git 工作树根运行 `python3 <sdlc-pilot>/scripts/lifecycle_state.py --repo <仓库根> discover`。完整 ID 可加 `--requirement-id <ID>` 或 `--feature-id <ID>`；见[发现与定位](references/lightweight-runtime.md#仓库发现与归属定位)。`overview` 有候选时展示并等待选择；若 `scopes` 与 `failures` 均为空、用户已授权初始化且不是恢复既有工作，则继续步骤 3；`resolved` 才按 `owner` 定位，只读旧组件不代表可在该组件普通写入；`needs_selection` 明确选择组件；`blocked` 报告故障并可指定健康组件；`not_found`/`full_id_required` 核对完整 ID。只有明确执行请求才继续。仅查询进度保持只读，不 init、不自动进入执行阶段。
 2. 未纳入已有 Requirement/Feature/Task 的小型、局部、可逆修改，可直接实现并做必要验证，不为此创建完整生命周期记录。用户明确要求完整流程、修改已有跟踪任务，或涉及跨客户端/服务端协同、公共协议兼容性、持久化及并发/恢复风险时，仍走对应 SDLC 阶段；不得拆小任务绕过这些条件。
-3. 确定进入生命周期后，若 `.sdlc-v1/state.json` 不存在，执行 `lifecycle_state.py --repo <repo> init`；恢复既有工作缺少必要状态时报告缺口，不以 init 替代恢复。
-4. 除已选 Feature 的恢复外，若项目已有源码而 `.sdlc-v1/project.md` 不存在，进入 `sdlc-onboard`。
+3. 只有用户已授权初始化且工作树没有已有或可疑生命周期状态，才以实际 Git 顶层为 `--repo` 执行 `lifecycle_state.py --repo <repo> init`；失败时报告原因，不继续写 `project.md`。恢复既有工作缺少必要状态时报告缺口，不以 init 替代恢复。
+4. 除已选 Feature 的恢复外，若项目已有源码而 `.sdlc-v1/project.md` 不存在，进入 `sdlc-onboard`。在创建或更新任何生命周期正文前，按 onboard 的输入与边界取得独占写权，以实际 Git 根对每个目标运行 `lifecycle_state.py --repo <根> check-write --path <相对根的目标>`；仅 `writable` 可继续。`discover` 的定位结果不能证明布局可写或迁移已结清，检查失败或身份、布局未知时停止正文写入。
 5. 恢复已选 Feature 时，先按[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)定位和核对；其他启动按现有状态读取当前记录引用的上下文。若 `project.md` 列出当前 commit 已验证的长期工程上下文，按需读取相关路径；不要扫描无关历史文件。
 6. 其他启动可用 `/sdlc next` 根据当前状态进入下一阶段；已选 Feature 的恢复按协议 §6。
 
@@ -123,7 +125,7 @@ retract-release
 
 `migrate-feature-branch` 是受控的 Feature 分支登记修正，不是普通阶段转换。仅在登记与实际开发
 worktree 不一致时使用；主 Agent 先按[开发分支登记迁移](references/lightweight-runtime.md#51-开发分支登记迁移)
-完成同一 Feature 写入者交接和工程上下文审计，核对当前 `--help` 参数并执行迁移，再派发新的完整 brief。它不替代
+完成同一 Feature 写入者交接及迁移审计；确认混合布局无法写正文时，按该节使用既有外部交接证据。核对当前 `--help` 参数并执行迁移，再派发新的完整 brief。它不替代
 Task、validation、review 或 release 的转换。
 
 `revise-requirement` 只修改尚未绑定 Feature 的 `captured` Requirement；

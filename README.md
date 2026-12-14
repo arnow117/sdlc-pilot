@@ -80,7 +80,20 @@ python3 scripts/lifecycle_state.py --repo /path/to/project status
 python3 scripts/lifecycle_state.py --repo /path/to/project next
 ```
 
-`status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md) · [修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)
+`status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
+
+在一个 Git 仓库中查找多个组件的进度，从所选工作树根执行：
+
+```bash
+python3 scripts/lifecycle_state.py --repo /path/to/project discover
+python3 scripts/lifecycle_state.py --repo /path/to/project discover --requirement-id REQ-example
+python3 scripts/lifecycle_state.py --repo /path/to/project discover --requirement-id REQ-example --component packages/app
+python3 scripts/lifecycle_state.py --repo /path/to/project/packages/app product-projection --requirement-id REQ-example
+```
+
+概览只读并等待选择；只有 `resolved` 的 `owner` 确认归属。重复 ID 须明确指定组件，故障时先检查提示，不创建新状态来替代恢复。旧组件记录可显式只读查询；普通写入只允许唯一健康的工作树根状态。跨组件需求在根登记一次，参与组件和共同 HEAD 的联合验收记在同一工程上下文。[参数、退出码与联合验收示例](skills/sdlc/references/lightweight-runtime.md#仓库发现与归属定位)。
+
+普通 `init` 和状态写入必须以实际 Git 工作树根为 `--repo`；旧组件、混合或不确定布局须先检查并完成受控迁移；Pilot 不提供通用仓库迁移命令。Backlog/Board 只投影健康根状态。[修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)仅支持实际 Git 工作树根；确认的混合布局按该指南使用外部交接证据。
 
 ## 进一步阅读
 

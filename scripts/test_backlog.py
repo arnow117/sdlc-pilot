@@ -181,6 +181,36 @@ class BacklogProjectionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("REQ-discovery", result.stdout)
 
+    def test_mixed_component_state_does_not_masquerade_as_repository_projection(self) -> None:
+        self.capture("REQ-root")
+        component = self.repo / "component"
+        component.mkdir()
+        legacy = component / ".sdlc-v1"
+        legacy.mkdir()
+        (legacy / "state.json").write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        before = (self.repo / ".sdlc-v1/state.json").read_bytes(), (legacy / "state.json").read_bytes()
+        for root in (self.repo, component):
+            result = self.run_backlog("tree", root=root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("repository-layout-blocks-ordinary-write", result.stderr)
+        output = self.repo / "board.html"
+        result = self.run_backlog("board", "--out", str(output), root=component)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(output.exists())
+        self.assertEqual(((self.repo / ".sdlc-v1/state.json").read_bytes(),
+                          (legacy / "state.json").read_bytes()), before)
+
+    def test_nested_git_and_standalone_do_not_use_parent_state(self) -> None:
+        nested = self.repo / "nested"
+        test_support.initialize_git_repo(nested, readme="nested repository")
+        self.assertNotEqual(self.run_backlog("tree", root=nested).returncode, 0)
+        standalone = Path(self.temporary.name) / "standalone"
+        standalone.mkdir()
+        (standalone / ".sdlc-v1").mkdir()
+        (standalone / ".sdlc-v1/state.json").write_text(json.dumps(lifecycle_state._empty_state()))
+        result = self.run_backlog("tree", root=standalone)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_removed_writers_and_runtime_options_are_rejected(self) -> None:
         removed_command = subprocess.run(
             [sys.executable, str(HERE / "backlog.py"), "set-status", "--root", str(self.repo)],

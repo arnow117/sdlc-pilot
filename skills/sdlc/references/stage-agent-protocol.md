@@ -181,6 +181,25 @@ and task granularity. Judge evidence independently and distinguish inference,
 software tests and real-world observation. Tool preparation does not itself
 deliver the user outcome.
 
+For dispatch or continuation, default to the Feature's registered development
+branch and actual worktree, subject to existing branch, host, and stage rules.
+Hand off writers serially or use permitted non-conflicting parallel work;
+independent read-only review does not itself require a source copy. Identify the
+relevant revision, Git diff and history, and any necessary uncommitted inputs in
+the existing brief or handoff. Do not turn ordinary fixes, rechecks, or handoffs
+into chains of directories or copied patches.
+
+Do not require a new materials directory. When external materials are needed,
+prefer one existing materials root for the same Requirement; retain necessary
+per-run evidence separately within it when needed to prevent overwrites. Isolate
+only to the minimum scope justified by a concrete need, such as conflicting
+concurrent work, a required clean build, installation or rollback, safety, or a
+user request. Isolating runtime resources does not itself require a source copy.
+Use the existing brief and handoff to convey the reason, write boundaries,
+ownership, and closeout; the main Agent checks authorization and closeout under
+the [verification resource lifecycle](#verification-resource-lifecycle). This
+does not authorize deletion, commits, or branch changes or alter existing criteria.
+
 When execution differs from expectations, or local checks improve but the next
 round would still only prepare tools, promptly compare progress against the
 acceptance goal before further investment: identify the risks new evidence
@@ -460,11 +479,14 @@ not prove real-time child liveness. The current effective solution remains
 authoritative for the present design; historical evidence remains separate. Read
 only the current, relevant parts when recovery needs them, rather than reloading
 all historical changes to the current effective solution or handoffs.
+On interruption or an Agent handoff, check remaining temporary-directory records
+and verify their identity, use, and disposition under the
+[verification resource lifecycle](#verification-resource-lifecycle) before acting.
 This rule adds no schema, ledger, or runtime service.
 
 ### Verification resource lifecycle
 
-隔离开发、测试验收和发布 smoke 中，凡是结束后仍可保留供复验或演示的临时资源，都适用本节，例如 mock 服务、测试数据库、临时卷或预览环境，无论大小。派工、执行或检查会启动服务、浏览器、模拟器、容器、VM，或明显占用主机资源时也适用；显著占用磁盘的大型模型、fixture、缓存、下载与解包、安装目录和隔离副本也在范围内。普通静态检查和文档工作不因此新增资源报告。
+调研、试验、隔离开发、测试验收和发布 smoke 中，凡是结束后仍可保留供复验或演示的临时资源，都适用本节，例如 mock 服务、测试数据库、临时卷或预览环境，无论大小。派工、执行或检查会启动服务、浏览器、模拟器、容器、VM，或明显占用主机资源时也适用；显著占用磁盘的大型模型、fixture、缓存、下载与解包、安装目录和隔离副本也在范围内。普通静态检查和文档工作不因此新增资源报告。
 适用的安全扫描应把专属 scanner 子进程、模型请求、状态目录和容器/job 纳入同一归属与收尾范围，不停止共享服务。
 
 1. **预检与容量：** 先以低成本、项目范围内的方式确认资源需要、当前负载和可复用的健康环境；用户明确停用或暂停时保持停用。
@@ -475,10 +497,11 @@ This rule adds no schema, ledger, or runtime service.
 3. **复用与执行：** 优先复用经版本和完整性核验的只读资产或安全文件系统克隆，确保隔离和写入不会影响共享输入。复用不能冒充真实首次下载；需要证明首次下载时使用独立空缓存。
    冷装从空安装目录开始，验证记录实际输入来源及缓存状态。真实安装和独立 Validate 的必要检查仍按原验收执行，复用不替代它们。为准备、执行和收尾保留有限预算；取消时停止启动新资源并以有限等待收尾。
 4. **证据与清理：** 成功、失败或取消后，先保全必要证据、失败诊断和回滚材料，再核实资源身份、归属、写者及下游消费者，确认哪些任务专属资源已可释放。对仍可保留的临时环境或资产，子 Agent 在结果中列出候选项，由主 Agent 一次询问用户要释放哪些、保留哪些，说明停止、删除各自对访问、数据和复验的影响。用户已明确指定的资源和处置方式直接照办；启动测试、完成验收或取消任务本身不构成释放授权。
+   调研、试验或验证结束（含失败、取消）后，复用同一资料根，在已有持久交接或实验记录及结果中逐项写明每个剩余临时目录：`待清理`、相对任务根的准确路径、用途、责任人、使用者和释放条件。区分仍在使用、未知、需保留和可释放；未知项写“未知”，不得猜测。没有已有持久记录时在结果中交接，不为此新建文件；未留临时目录也不新建文件。例如：`待清理：runs/a，测试输出；责任人 A；使用者 B；仍在使用，B 完成复验且获授权后释放`。
    等待答复时保留候选资源，在既有交接中记录位置、用途和待决定项，其他已授权工作继续。收到决定后重新核对使用状态，只执行确认范围内的动作。测试命令按原生命周期自然退出，无需逐项询问。
-   清理期间须确保资源及其上级路径身份和排他使用持续受控；可用宿主支持的隔离、锁或等效机制，无法确认持续受控时保留并交接。
+   “待清理”不是删除授权；不得按名称批量删除或跟随链接清理。清理期间须确保资源及其上级路径身份和排他使用持续受控；可用宿主支持的隔离、锁或等效机制，无法确认持续受控时保留并交接。
    共享或正式数据、仍在使用、归属不明或身份已变化的资源应保留并交接，不得全局清理、使用全局 `pkill`、`docker prune`、删除无关数据或因任务容器已停止而停止共享 VM。
-5. **核验与恢复：** 按路径及原生命令输出或既有日志核对资源实际删除或停止；记录保留的资源及理由，必要时记录同一卷的可用空间变化，不把标称文件大小当作实际回收。
+5. **核验与恢复：** 按路径及原生命令输出或既有日志核对资源实际删除或停止；核实后在已有记录及结果中注明已清理的准确路径和核验依据，例如 `runs/a：已清理；路径核验不存在`。记录保留的资源及理由，必要时记录同一卷的可用空间变化，不把标称文件大小当作实际回收。
    异常中断后依据原 brief、句柄和既有日志安全核实身份、归属及使用状态，再依据已确认的处置决定幂等补做必要收尾；不能推断写者已死亡或自动删除未知资源。子 Agent 结束或 exit 0 不证明 OS 资源已释放，
    也不能承诺处理 `SIGKILL`；无法核实状态时保留并按既有证据规则披露限制。
 
@@ -1154,8 +1177,10 @@ approval re-record pre-write described below. Its only path is
 `.sdlc-v1/checkpoints/<feature-id>.md`; use
 [`templates/CHECKPOINT.md`](templates/CHECKPOINT.md). There is at most one per
 Feature, it has at most 60 lines, and only the main Agent creates, updates, or
-deletes it. A child may return a candidate, but never writes the checkpoint. It has
-exactly these five sections:
+deletes it. Before creating or updating a checkpoint, the main Agent holds exclusive
+write ownership and checks that exact root-relative target with `check-write --path`,
+including identity rechecks and safe parent creation under the [prose writing conditions](lightweight-runtime.md#生命周期正文写入条件).
+A child may return a candidate, but never writes the checkpoint. It has exactly these five sections:
 
 1. `定位` — Feature, branch, HEAD, workspace, Task ID;
 2. `已确认` — main-Agent accepted work, commands, results, versions;

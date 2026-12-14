@@ -17,6 +17,7 @@ description: >
 ## 输入与边界
 
 - 目标仓库必须明确。
+- 创建或更新 `project.md` 前先取得工作树独占写权，并以实际 Git 根执行 `python3 <sdlc-pilot>/scripts/lifecycle_state.py --repo <根> check-write --path .sdlc-v1/project.md`；退出 0 且 `writable` 才继续。对其他正文目标逐个指定相对根路径检查。无 `--path` 只证明布局；检查返回后不持锁，须比较路径身份，出现漂移时停止并重查。按[正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)安全创建缺失父级并在写入期间保持独占。旧组件、混合或未知布局、未结清迁移和权限失败均停止正文写入；`discover` 不证明可写。Build 后局部刷新同样适用。
 - 采集阶段只读源码、配置与项目说明；不要顺手修代码。
 - 不创建 Requirement、Feature 或 Task。
 - 当前 onboard Agent 自行完成采集并只写 `project.md`；若主 Agent 需要额外有界分析，派工规则由
@@ -25,7 +26,7 @@ description: >
 
 ## 流程
 
-1. 若 `.sdlc-v1/state.json` 不存在，先调用 `lifecycle_state.py --repo <repo> init`。
+1. 若 `.sdlc-v1/state.json` 不存在，仅在初始化已获授权且目标是无旧状态的实际 Git 工作树根时先调用 `lifecycle_state.py --repo <repo> init`；命令拒绝或失败时停止，不写 `project.md`，按提示定位已有状态或排除故障。
 2. 先读根 `AGENTS.md` 和当前代码范围内最近的 scoped `AGENTS.md`。若同时存在 `.repo-context/manifest.yaml` 与 `.repo-context/evidence.json`，读取当前 `HEAD`，并只在两份文件声明相同 `analyzedCommit`、相同 `evidenceDigest` 且该 commit 等于当前 `HEAD` 时，将它们作为已验证的长期上下文索引：读取其中列出的既有 canonical 文档路径。缺失、无法解析或不匹配时，标记为 `none` 或 `stale`，继续从源码和配置采集；不要调用、依赖或改写 repo-context 的脚本和文件。索引 `none`/`stale` 不能跳过已知相关规范：按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)直接核对当前范围内已知相关 canonical 正文、确认来源及适用性，把路径、状态与缺口记入 project 索引；onboard 只维护事实、路径和缺口，不编写或批准长期正文。
 3. 收集可验证事实：
    - 语言、框架、依赖和外部系统；
@@ -38,7 +39,7 @@ description: >
    Web 或移动 App 项目同时按 [Web 验证约束](../sdlc/references/validate-modes/e2e.md#web) 或
    [App 验证约束](../sdlc/references/validate-modes/e2e.md#app) 记录验证入口、测试资产 / 产物位置和环境准备缺口，
    不将已有其他测试套件等同于满足该方式的要求。
-6. 按下节的项目上下文结构写入 `.sdlc-v1/project.md`；可复用
+6. 按输入与边界中的规则，在实际写入前重新执行 `check-write --path .sdlc-v1/project.md`，再按下节的项目上下文结构写入 `.sdlc-v1/project.md`；可复用
    [`PROJECT.md`](../sdlc/references/templates/PROJECT.md) 模板。
 7. 向用户展示 surface map、长期上下文来源和不确定项；确认后定稿。
 

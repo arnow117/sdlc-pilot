@@ -17,17 +17,12 @@ from typing import Mapping, Sequence
 
 
 def discover_lifecycle_state_repo(start: str | Path = ".") -> Path:
-    """Find the nearest enclosing repository with ``.sdlc-v1/state.json``."""
-    candidate = Path(start).resolve(strict=False)
-    if candidate.is_file():
-        candidate = candidate.parent
-    for directory in (candidate, *candidate.parents):
-        state = directory / ".sdlc-v1" / "state.json"
-        if state.is_symlink():
-            raise RuntimeError(f"state-file-cannot-be-symlink:{state}")
-        if state.is_file():
-            return directory
-    raise RuntimeError(f"state-not-initialized-from:{candidate}")
+    """Find the worktree's healthy root state or a standalone state."""
+    try:
+        from lifecycle_state import LifecycleStateError, projection_root
+        return projection_root(start)
+    except LifecycleStateError as exc:
+        raise RuntimeError(str(exc)) from exc
 
 
 def load_projection(start: str | Path = ".") -> tuple[Path, dict[str, object]]:

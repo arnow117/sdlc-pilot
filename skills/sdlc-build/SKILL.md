@@ -7,6 +7,8 @@ description: >
 
 # sdlc-build — 实现 Feature
 
+如需创建或更新 `.sdlc-v1` 正文或检查点，先按[生命周期正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)取得独占写权并对每个目标通过根 `check-write --path <相对根的目标>`；纯只读查询与审计无需此检查。
+
 ## Orchestrated mode
 
 遵循 [`stage-agent-protocol.md`](../sdlc/references/stage-agent-protocol.md)。build Agent 可以修改本 Task 的代码和
@@ -25,7 +27,7 @@ description: >
 2. 读取 `engineering_context_ref` 与 `product_context_ref`。按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读实现方法，沿用已确认的计划和验证范围，不重走规划。
 3. 核对登记 branch、实际 worktree 根目录、当前显式本地 branch 与完整 HEAD。登记不一致时不自行 checkout 或编辑
    state；由主 Agent 按 [`lightweight-runtime.md` 的开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)
-   完成同 Feature 写入者交接、工程上下文决定和受控修正后，用实际 worktree 重新发送完整 brief。
+   完成同 Feature 写入者交接、迁移审计与受控修正后，用实际 worktree 重新发送完整 brief；混合布局按该节使用既有外部交接证据。
 4. 对当前流程中新规划的非简单 Feature，确认研发上下文已经记录复用评估及决定；若缺失，或实现前发现候选框架、依赖能力与原评估明显不符，返回 `sdlc-plan` 更新设计，不在 build 阶段临时拍板引入框架。
 5. 读取 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)；若本 Task 影响用户可见操作，同步更新唯一 usage 入口及其详细参数/操作链接。
 6. 选择一个依赖已完成的 Task；不要同时修改多个相互覆盖的 Task。首次写入前：

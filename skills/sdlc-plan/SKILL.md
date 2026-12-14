@@ -8,6 +8,8 @@ distilled-from: [Zts0hg/codexspec]
 
 # sdlc-plan — Engineering planning
 
+如需创建或更新 `.sdlc-v1` 正文或检查点，先按[生命周期正文写入条件](../sdlc/references/lightweight-runtime.md#生命周期正文写入条件)取得独占写权并对每个目标通过根 `check-write --path <相对根的目标>`；纯只读查询与审计无需此检查。
+
 ## Orchestrated mode
 
 遵循 [`stage-agent-protocol.md`](../sdlc/references/stage-agent-protocol.md)。规划阶段的 Agent（`plan`）返回有界分析和工程上下文候选；
@@ -32,7 +34,7 @@ Feature 特有发现留在工程上下文，产品行为更新产品上下文；
 1. 按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读规划方法；用户可见改动按 [§11](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)标明受影响的 usage 入口、故事/场景、参数来源和实际使用验证范围，内部改动则记录不适用理由。涉及跨 Feature 长期有效的架构约束时，按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)定位适用条目、确认来源和当前范围；本阶段不批准长期正文。
 2. 选择 Feature ID 与实际工作分支。登记 branch 后若需改到另一实际开发 worktree，遵循
    [`lightweight-runtime.md` 的开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)：
-   先记录工程决定和预期 HEAD，由主 Agent 在同一 Feature 写入者交接后受控执行；不要在当前有效方案中把 branch
+   按该节在工程上下文或既有外部交接证据中预先记录决定和预期 HEAD，由主 Agent 在同一 Feature 写入者交接后受控执行；不要在当前有效方案中把 branch
    写成 checkout 指令或另设进度状态。
 3. 在自定义设计和 Task 拆分之前完成复用评估，同时按[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)检查能否简化和哪些前提需要先验证：
    - 需要外部事实或比较外部候选时，先按[调研上下文](../sdlc/references/research-context.md)

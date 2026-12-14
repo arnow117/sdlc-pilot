@@ -9,7 +9,7 @@ ledger, hash chain, journal, compatibility runtime, or automatic Git action.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 import fcntl
@@ -1283,10 +1283,11 @@ def _create_state(path: Path, state: Mapping[str, object]) -> None:
     _sync_directory(path.parent)
 
 
-def initialize(repo: str | os.PathLike[str] = ".", *, at: str | None = None) -> dict[str, object]:
+def _initialize_locked(repo: str | os.PathLike[str] = ".", *, at: str | None = None) -> dict[str, object]:
     root = _repo_root(repo)
     _ensure_state_can_be_tracked(root)
     _reject_installed_legacy_hooks(root)
+    _require_normal_layout(root, initializing=True)
     path = _state_file(root, require_exists=False)
     if path.exists():
         raise LifecycleStateError("state-already-initialized")
@@ -1298,21 +1299,48 @@ def initialize(repo: str | os.PathLike[str] = ".", *, at: str | None = None) -> 
     return status(root)
 
 
+def initialize(repo: str | os.PathLike[str] = ".", *, at: str | None = None) -> dict[str, object]:
+    root = _repo_root(repo)
+    with _worktree_locks(root):
+        return _initialize_locked(root, at=at)
+
+
 def load(repo: str | os.PathLike[str] = ".") -> dict[str, object]:
     return deepcopy(_read_state(_repo_root(repo)))
 
 
 def _mutate(
-    repo: str | os.PathLike[str], operation: Callable[[dict[str, object], str], dict[str, object]], *, at: str | None,
+    repo: str | os.PathLike[str], operation: Callable[[dict[str, object], str], dict[str, object]], *,
+    at: str | None, require_normal_layout: bool = True,
 ) -> dict[str, object]:
     root = _repo_root(repo)
-    _ensure_state_can_be_tracked(root)
-    with _locked_state(root) as (state, path, identity):
-        _reject_staged_state(root)
-        timestamp = _timestamp(at, label="operation-at") if at is not None else _now()
-        result = operation(state, timestamp)
-        _write_replacement(root, path, state, expected_identity=identity)
-        return result
+    with _worktree_locks(root):
+        if require_normal_layout:
+            _require_normal_layout(root, initializing=False)
+        else:
+            # Branch registration can maintain a known mixed layout, but cannot
+            # safely choose a state when markers or their identities are uncertain.
+            candidates, _, unmerged, failures = _discovery_candidates(root)
+            failures.extend({"path": scope, "reason": "state-has-unmerged-index-entries"}
+                            for scope in sorted(unmerged - {"."}))
+            for scope in sorted(candidates - {"."}):
+                try:
+                    component = _discovery_component(root, scope, git_root=root)
+                    _state_file(component, require_exists=True)
+                except LifecycleStateError as exc:
+                    failures.append({"path": scope, "reason": str(exc)})
+            if failures:
+                raise LifecycleStateError("repository-layout-blocks-branch-migration", details={
+                    "root": str(root), "failures": failures,
+                    "hint": "Inspect state paths and resolve uncertain identities first.",
+                })
+        _ensure_state_can_be_tracked(root)
+        with _locked_state(root) as (state, path, identity):
+            _reject_staged_state(root)
+            timestamp = _timestamp(at, label="operation-at") if at is not None else _now()
+            result = operation(state, timestamp)
+            _write_replacement(root, path, state, expected_identity=identity)
+            return result
 
 
 def _requirement(state: Mapping[str, object], requirement_id: str) -> dict[str, object]:
@@ -1706,7 +1734,7 @@ def migrate_feature_branch(
             "engineering_context_ref": engineering_context_ref,
         }
 
-    return _mutate(root, operation, at=at)
+    return _mutate(root, operation, at=at, require_normal_layout=False)
 
 
 def add_task(
@@ -2081,7 +2109,10 @@ def retract_release(
 
 
 def readyqueue(repo: str | os.PathLike[str] = ".") -> list[dict[str, object]]:
-    state = load(repo)
+    return _readyqueue_state(load(repo))
+
+
+def _readyqueue_state(state: Mapping[str, object]) -> list[dict[str, object]]:
     requirements = state["requirements"]
     assert isinstance(requirements, dict)
     result = [{
@@ -2235,7 +2266,10 @@ def _feature_next_stage(feature: Mapping[str, object]) -> tuple[str, str]:
 
 def next_action(repo: str | os.PathLike[str] = ".") -> dict[str, object]:
     """Return one deterministic stage, or explicit candidates when selection is needed."""
-    state = load(repo)
+    return _next_state(load(repo))
+
+
+def _next_state(state: Mapping[str, object]) -> dict[str, object]:
     requirements = state["requirements"]
     features = state["features"]
     assert isinstance(requirements, dict) and isinstance(features, dict)
@@ -2311,6 +2345,447 @@ def next_action(repo: str | os.PathLike[str] = ".") -> dict[str, object]:
     }
 
 
+
+def _path_present(path: Path) -> bool:
+    """Distinguish a missing entry from an entry whose status cannot be read."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise LifecycleStateError(f"cannot-inspect-path:{path}") from exc
+    return True
+
+def _discovery_git_root(root: Path) -> Path | None:
+    result = _git(root, "--no-optional-locks", "rev-parse", "--show-toplevel")
+    if result.returncode == 0 and result.stdout:
+        return Path(result.stdout.removesuffix("\n")).resolve()
+    # A broken or inaccessible Git checkout is not an ordinary non-Git directory.
+    if any(_path_present(directory / ".git") for directory in (root, *root.parents)):
+        raise LifecycleStateError("discovery-cannot-determine-git-root")
+    return None
+
+
+# Shared with the future repository migration implementation. A pending marker is
+# deliberately fail-closed, including an unreadable or malformed marker.
+_REPO_MIGRATION_PENDING = "sdlc-repo-migration-pending"
+_WORKTREE_LOCK = "sdlc-worktree.lock"
+
+
+def _worktree_git_dir(root: Path) -> tuple[Path, Path]:
+    _reject_git_local_environment_for_branch_migration()
+    top = _discovery_git_root(root)
+    if top is None:
+        raise LifecycleStateError("git-repository-required")
+    result = _git(top, "rev-parse", "--absolute-git-dir")
+    if result.returncode or not result.stdout.strip():
+        raise LifecycleStateError("cannot-determine-worktree-git-dir")
+    try:
+        directory = Path(result.stdout.strip()).resolve(strict=True)
+    except OSError as exc:
+        raise LifecycleStateError("cannot-determine-worktree-git-dir") from exc
+    if not directory.is_dir():
+        raise LifecycleStateError("cannot-determine-worktree-git-dir")
+    return top, directory
+
+
+@contextmanager
+def _worktree_locks(*roots: Path) -> Iterator[None]:
+    identities = {_worktree_git_dir(root) for root in roots}
+    with ExitStack() as stack:
+        for top, directory in sorted(identities, key=lambda item: str(item[1])):
+            path = directory / _WORKTREE_LOCK
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                descriptor = os.open(path, flags, 0o600)
+                stack.callback(os.close, descriptor)
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise LifecycleStateError("invalid-worktree-lock")
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                stack.callback(fcntl.flock, descriptor, fcntl.LOCK_UN)
+            except OSError as exc:
+                raise LifecycleStateError("cannot-lock-worktree") from exc
+            if _worktree_git_dir(top) != (top, directory):
+                raise LifecycleStateError("worktree-identity-changed")
+            if _path_present(directory / _REPO_MIGRATION_PENDING):
+                raise LifecycleStateError("repo-migration-pending", details={
+                    "path": str(directory / _REPO_MIGRATION_PENDING),
+                    "hint": "Inspect and recover the pending repository migration.",
+                })
+        yield
+
+
+def _require_normal_layout(root: Path, *, initializing: bool) -> None:
+    top, _ = _worktree_git_dir(root)
+    if root != top:
+        raise LifecycleStateError("ordinary-write-requires-worktree-root", details={
+            "root": str(top), "hint": "Use the Git worktree root; inspect legacy component states before migration."})
+    candidates, tracked, unmerged, failures = _discovery_candidates(top)
+    noncanonical = any(item["reason"] == "state-path-noncanonical" for item in failures)
+    if not noncanonical and unmerged == {"."} and candidates == {"."}:
+        raise LifecycleStateError("state-has-unmerged-index-entries")
+    state = top / STATE_DIRECTORY / STATE_FILENAME
+    if not noncanonical and initializing and "." in tracked and not _path_present(state):
+        raise LifecycleStateError("tracked-root-state-missing", details={
+            "path": str(state),
+            "hint": "Inspect the Git index and history, then recover the missing state before initialization.",
+        })
+    if failures or unmerged or candidates - {"."}:
+        raise LifecycleStateError("repository-layout-blocks-ordinary-write", details={
+            "root": str(top), "paths": sorted(candidates), "failures": failures,
+            "hint": "Inspect discover output and resolve or migrate the layout first."})
+    if not initializing and candidates != {"."}:
+        raise LifecycleStateError("state-not-initialized")
+    if not initializing:
+        _read_state(top)
+
+
+def _prose_entry(parent: Path, name: str) -> os.stat_result | None:
+    """Inspect an exact directory entry without accepting case aliases or links."""
+    path = parent / name
+    try:
+        matches = [entry for entry in os.listdir(parent) if entry.casefold() == name.casefold()]
+        if matches and (len(matches) != 1 or matches[0] != name):
+            raise LifecycleStateError(f"prose-path-ambiguous:{path}")
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            if matches:
+                raise LifecycleStateError(f"prose-path-changed:{path}")
+            return None
+        if not matches:
+            raise LifecycleStateError(f"prose-path-changed:{path}")
+    except OSError as exc:
+        raise LifecycleStateError(f"cannot-inspect-prose-path:{path}") from exc
+    if stat.S_ISLNK(info.st_mode):
+        raise LifecycleStateError(f"prose-path-cannot-be-symlink:{path}")
+    return info
+
+
+def _prose_file_is_writable(path: Path, info: os.stat_result) -> None:
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not os.access(path, os.W_OK):
+        raise LifecycleStateError(f"prose-file-not-writable-regular-single-link:{path}")
+
+
+def _prose_target(root: Path, value: str) -> dict[str, object]:
+    raw = _text(value, label="prose-path")
+    parts = raw.split("/")
+    path = PurePosixPath(raw)
+    if ("\\" in raw or any(ord(char) < 32 or ord(char) == 127 for char in raw)
+            or path.is_absolute() or path.as_posix() != raw
+            or any(part in {"", ".", ".."} for part in parts)
+            or parts[0] != STATE_DIRECTORY
+            or not (parts == [STATE_DIRECTORY, "project.md"] or
+                    (len(parts) >= 3 and parts[1] in {"context", "checkpoints"}
+                     and path.suffix.lower() == ".md"))):
+        raise LifecycleStateError("invalid-prose-path")
+
+    try:
+        root_info = os.lstat(root)
+    except OSError as exc:
+        raise LifecycleStateError(f"cannot-inspect-prose-root:{root}") from exc
+    if not stat.S_ISDIR(root_info.st_mode):
+        raise LifecycleStateError(f"prose-root-not-directory:{root}")
+    directory = root / STATE_DIRECTORY
+    directory_info = _prose_entry(root, STATE_DIRECTORY)
+    if directory_info is None or not stat.S_ISDIR(directory_info.st_mode):
+        raise LifecycleStateError(f"prose-directory-not-directory:{directory}")
+    checks: list[dict[str, object]] = []
+
+    def record(relative: str, info: os.stat_result | None) -> None:
+        if info is None:
+            checks.append({"path": relative, "exists": False})
+        else:
+            checks.append({"path": relative, "exists": True, "dev": info.st_dev, "ino": info.st_ino,
+                           "mode": info.st_mode, "nlink": info.st_nlink})
+
+    record(".", root_info)
+    record(STATE_DIRECTORY, directory_info)
+    parent = directory
+    for index, name in enumerate(parts[1:], start=1):
+        if not os.access(parent, os.X_OK):
+            raise LifecycleStateError(f"prose-directory-not-searchable:{parent}")
+        current = parent / name
+        info = _prose_entry(parent, name)
+        relative = "/".join(parts[:index + 1])
+        record(relative, info)
+        if info is None:
+            if not os.access(parent, os.W_OK | os.X_OK):
+                raise LifecycleStateError(f"prose-parent-not-writable:{parent}")
+            break
+        if index == len(parts) - 1:
+            _prose_file_is_writable(current, info)
+        elif not stat.S_ISDIR(info.st_mode):
+            raise LifecycleStateError(f"prose-directory-not-directory:{current}")
+        parent = current
+    return {"path": raw, "checked": checks}
+
+
+def check_write(repo: str | os.PathLike[str] = ".", *, path: str | None = None) -> dict[str, object]:
+    """Check ordinary layout and optionally one prose target without creating files."""
+    root = _repo_root(repo)
+    with _worktree_locks(root):
+        _require_normal_layout(root, initializing=False)
+        _ensure_state_can_be_tracked(root)
+        _reject_staged_state(root)
+        directory = _state_directory(root, create=False)
+        if not os.access(directory, os.W_OK | os.X_OK):
+            raise LifecycleStateError(f"project-directory-not-writable:{directory}")
+        # These standard entry points are never safe as links, even when no
+        # particular prose path was requested.
+        for name in ("context", "checkpoints"):
+            info = _prose_entry(directory, name)
+            if info is not None and not stat.S_ISDIR(info.st_mode):
+                raise LifecycleStateError(f"prose-directory-not-directory:{directory / name}")
+        project = directory / "project.md"
+        info = _prose_entry(directory, "project.md")
+        if info is not None:
+            _prose_file_is_writable(project, info)
+        result: dict[str, object] = {"result": "writable", "root": str(root)}
+        if path is not None:
+            result.update(_prose_target(root, path))
+        return result
+
+
+def projection_root(start: str | os.PathLike[str]) -> Path:
+    """Resolve a backlog/board root without treating a legacy component as a repository."""
+    candidate = Path(start).resolve(strict=False)
+    while not candidate.exists():
+        candidate = candidate.parent
+    if candidate.is_file():
+        candidate = candidate.parent
+    top = _discovery_git_root(candidate)
+    if top is None:
+        for directory in (candidate, *candidate.parents):
+            if _path_present(directory / STATE_DIRECTORY / STATE_FILENAME):
+                _read_state(directory)
+                return directory
+        raise LifecycleStateError(f"state-not-initialized-from:{candidate}")
+    _require_normal_layout(top, initializing=False)
+    return top
+
+
+def _discovery_candidates(root: Path, selected: Path | None = None) -> tuple[set[str], set[str], set[str], list[dict[str, str]]]:
+    """Enumerate index, HEAD and disk markers without entering other repositories."""
+    indexed = _git(root, "--no-optional-locks", "ls-files", "--stage", "-z")
+    if indexed.returncode:
+        raise LifecycleStateError("discovery-cannot-read-index")
+    selected_scope = (selected.relative_to(root).as_posix() or ".") if selected is not None else None
+    entries: list[tuple[str, str, str]] = []
+    gitlinks: set[str] = set()
+    for entry in indexed.stdout.split("\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split("\t", 1)
+        mode, _, stage = metadata.split()
+        if mode == "160000":
+            gitlinks.add(name)
+        entries.append((name, mode, stage))
+
+    def marker_scope(name: str) -> tuple[str, bool] | None:
+        parts = PurePosixPath(name).parts
+        if (len(parts) < 2 or parts[-2].casefold() != STATE_DIRECTORY.casefold()
+                or parts[-1].casefold() != STATE_FILENAME.casefold()):
+            return None
+        scope = "/".join(parts[:-2]) or "."
+        canonical = parts[-2:] == (STATE_DIRECTORY, STATE_FILENAME)
+        return scope, canonical
+
+    def in_selection(scope: str) -> bool:
+        return selected_scope is None or scope == selected_scope
+
+    def excluded(scope: str) -> bool:
+        parts = Path(scope).parts if scope != "." else ()
+        current = root
+        for part in parts:
+            current = current / part
+            relative = current.relative_to(root).as_posix()
+            if relative in gitlinks or _path_present(current / ".git"):
+                return True
+        return False
+
+    tracked: set[str] = set()
+    unmerged: set[str] = set()
+    failures: list[dict[str, str]] = []
+    for name, mode, stage in entries:
+        marker = marker_scope(name)
+        if marker is None:
+            continue
+        scope, canonical = marker
+        # Do not inspect unrelated component paths for an explicit read-only selection.
+        if not in_selection(scope) or excluded(scope):
+            continue
+        tracked.add(scope)
+        if not canonical:
+            failures.append({"path": name, "reason": "state-path-noncanonical"})
+        if mode not in {"100644", "100755"}:
+            failures.append({"path": scope, "reason": "state-index-not-regular"})
+        if stage != "0":
+            unmerged.add(scope)
+
+    head = _git(root, "--no-optional-locks", "rev-parse", "--verify", "HEAD^{commit}")
+    head_scopes: set[str] = set()
+    if head.returncode == 0:
+        tree = _git(root, "--no-optional-locks", "ls-tree", "-r", "-z", "HEAD")
+        if tree.returncode:
+            raise LifecycleStateError("discovery-cannot-read-head")
+        for entry in tree.stdout.split("\0"):
+            if not entry:
+                continue
+            _, name = entry.split("\t", 1)
+            marker = marker_scope(name)
+            if marker is None:
+                continue
+            scope, canonical = marker
+            if not in_selection(scope) or excluded(scope):
+                continue
+            head_scopes.add(scope)
+            if not canonical:
+                failures.append({"path": name, "reason": "state-path-noncanonical"})
+    else:
+        unborn = _git(root, "symbolic-ref", "-q", "HEAD")
+        if unborn.returncode != 0 or not unborn.stdout.strip():
+            raise LifecycleStateError("discovery-cannot-read-head")
+        ref = _git(root, "--no-optional-locks", "show-ref", "--verify", "--quiet", unborn.stdout.strip())
+        if ref.returncode != 1:
+            raise LifecycleStateError("discovery-cannot-read-head")
+    missing_from_index = head_scopes - tracked
+    tracked |= head_scopes
+    failures.extend({"path": scope, "reason": "state-missing-from-index"}
+                    for scope in sorted(missing_from_index))
+    candidates = set(tracked)
+
+    def inspect_marker(entry: os.DirEntry[str], scope: str) -> None:
+        path = Path(entry.path)
+        marker_path = path.relative_to(root).as_posix()
+        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+            candidates.add(scope)
+            if entry.name != STATE_DIRECTORY:
+                failures.append({"path": marker_path, "reason": "state-path-noncanonical"})
+            return
+        try:
+            with os.scandir(path) as children:
+                for child in children:
+                    if child.name.casefold() != STATE_FILENAME.casefold():
+                        continue
+                    candidates.add(scope)
+                    if entry.name != STATE_DIRECTORY or child.name != STATE_FILENAME:
+                        failures.append({"path": f"{marker_path}/{child.name}",
+                                         "reason": "state-path-noncanonical"})
+        except OSError:
+            failures.append({"path": marker_path, "reason": "cannot-enumerate-directory"})
+
+    def visit(directory: Path, *, recurse: bool) -> None:
+        scope = directory.relative_to(root).as_posix() or "."
+        try:
+            with os.scandir(directory) as children:
+                for entry in children:
+                    if entry.name == ".git":
+                        continue
+                    if entry.name.casefold() == STATE_DIRECTORY.casefold():
+                        inspect_marker(entry, scope)
+                    elif recurse and entry.is_dir(follow_symlinks=False):
+                        path = Path(entry.path)
+                        relative = path.relative_to(root).as_posix()
+                        if relative not in gitlinks and not _path_present(path / ".git"):
+                            visit(path, recurse=True)
+        except OSError:
+            failures.append({"path": scope, "reason": "cannot-enumerate-directory"})
+
+    if selected is not None:
+        if excluded(selected_scope):
+            raise LifecycleStateError("invalid-component-path")
+        visit(selected, recurse=False)
+    else:
+        visit(root, recurse=True)
+    return candidates, tracked, unmerged, failures
+
+
+def _discovery_component(root: Path, component: str, *, git_root: Path | None) -> Path:
+    if component == ".":
+        return root
+    path = PurePosixPath(component)
+    if (not component or "\\" in component or path.is_absolute() or
+            any(part in {".", "..", ""} for part in component.split("/")) or
+            str(path) != component or git_root is None):
+        raise LifecycleStateError("invalid-component-path")
+    current = root
+    for part in path.parts:
+        try:
+            if part not in os.listdir(current):
+                raise LifecycleStateError("invalid-component-path")
+            current = current / part
+            if current.is_symlink() or not current.is_dir() or _path_present(current / ".git"):
+                raise LifecycleStateError("invalid-component-path")
+        except OSError as exc:
+            raise LifecycleStateError("invalid-component-path") from exc
+    return current
+
+
+def discover(repo: str | os.PathLike[str] = ".", *, requirement_id: str | None = None,
+             feature_id: str | None = None, component: str | None = None) -> dict[str, object]:
+    root = _repo_root(repo)
+    result: dict[str, object] = {"result": "overview", "scopes": [], "matches": [], "failures": [],
+                                 "git": "unavailable", "hint": "Select a scope and use its exact ID."}
+    try:
+        git_root = _discovery_git_root(root)
+        result["git"] = "worktree" if git_root else "none"
+        if git_root is not None and git_root != root:
+            raise LifecycleStateError("discovery-requires-worktree-root")
+        selected = _discovery_component(root, component, git_root=git_root) if component is not None else None
+        if git_root is None:
+            marker = root / STATE_DIRECTORY
+            candidates = {"."} if _path_present(marker) and (
+                marker.is_symlink() or not marker.is_dir() or _path_present(marker / STATE_FILENAME)
+            ) else set()
+            tracked, unmerged, failures = set(), set(), []
+        else:
+            candidates, tracked, unmerged, failures = _discovery_candidates(root, selected)
+        if selected is not None:
+            scope = selected.relative_to(root).as_posix() or "."
+            candidates = {scope} if scope in candidates else set()
+        scopes: list[dict[str, object]] = []
+        matches: list[str] = []
+        target = requirement_id if requirement_id is not None else feature_id
+        for scope in sorted(candidates):
+            entry: dict[str, object] = {"path": scope, "tracked": scope in tracked, "readable": False}
+            try:
+                directory = root if scope == "." else _discovery_component(root, scope, git_root=git_root)
+                if scope in unmerged:
+                    raise LifecycleStateError("state-has-unmerged-index-entries")
+                state = _read_state(directory)
+                requirements, features = state["requirements"], state["features"]
+                entry.update(readable=True, requirements=len(requirements), features=len(features),
+                             ready=len(_readyqueue_state(state)), next=_next_state(state))
+                records = requirements if requirement_id is not None else features
+                if target is not None and target in records:
+                    matches.append(scope)
+            except (LifecycleStateError, OSError, RecursionError) as exc:
+                reason = str(exc) if isinstance(exc, LifecycleStateError) else "cannot-read-state"
+                entry["reason"] = reason
+                failures.append({"path": scope, "reason": reason})
+            scopes.append(entry)
+        result.update(scopes=scopes, matches=matches, failures=failures)
+        if target is not None and target.isdecimal():
+            result.update(result="full_id_required", hint="Use the complete ID from an overview or component query.")
+        elif failures:
+            result.update(result="blocked", hint="Inspect the affected paths or select a healthy component explicitly.")
+        elif target is not None:
+            if not _ID.fullmatch(target):
+                result.update(result="not_found", hint="Check the complete ID or selected component.")
+            elif len(matches) == 1:
+                result.update(result="resolved", owner=matches[0],
+                              hint="Use the absolute owner path with --repo and the exact projection.")
+            elif matches:
+                result.update(result="needs_selection", hint="Select an exact component path.")
+            else:
+                result.update(result="not_found", hint="Check the complete ID or selected component.")
+    except (LifecycleStateError, OSError, RecursionError) as exc:
+        result.update(result="blocked", failures=[{"path": component or ".", "reason": str(exc)}],
+                      hint="Check the selected root or component path.")
+    return result
+
+
 def status(repo: str | os.PathLike[str] = ".") -> dict[str, object]:
     root = _repo_root(repo)
     state = _read_state(root)
@@ -2354,6 +2829,13 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="create .sdlc-v1/state.json")
     init.add_argument("--at")
     commands.add_parser("status", help="show state summary")
+    check = commands.add_parser("check-write", help="check ordinary-write layout and an optional prose target")
+    check.add_argument("--path", help="exact root-relative .sdlc-v1 Markdown target")
+    discovery = commands.add_parser("discover", help="read repository scopes and locate an exact ID")
+    target = discovery.add_mutually_exclusive_group()
+    target.add_argument("--requirement-id")
+    target.add_argument("--feature-id")
+    discovery.add_argument("--component", help="exact path relative to the selected worktree root")
     capture = commands.add_parser("capture-requirement", help="capture a product requirement")
     capture.add_argument("--id", required=True)
     capture.add_argument("--title", required=True)
@@ -2496,6 +2978,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = initialize(args.repo, at=args.at)
         elif args.command == "status":
             result = status(args.repo)
+        elif args.command == "check-write":
+            result = check_write(args.repo, path=args.path)
+        elif args.command == "discover":
+            result = discover(args.repo, requirement_id=args.requirement_id,
+                              feature_id=args.feature_id, component=args.component)
         elif args.command == "capture-requirement":
             result = capture_requirement(
                 repo=args.repo, requirement_id=args.id, title=args.title, description=args.description,
@@ -2581,10 +3068,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 requested_status=args.status,
             )
             _emit_error_details(details)
+        elif exc.details:
+            _emit_error_details(exc.details)
         return 2
     _emit(result)
     if args.command == "verify-acceptance":
         return 1 if result["result"] == "stale" else 0
+    if args.command == "discover":
+        return {"overview": 0, "resolved": 0, "needs_selection": 1, "not_found": 1,
+                "full_id_required": 1, "blocked": 2}[str(result["result"])]
     return 0
 
 
