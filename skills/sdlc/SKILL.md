@@ -59,7 +59,9 @@ Git 保存历史并负责跨 clone 同步。状态变化可以与相关文档或
 
 - **主循环**：恢复已选 Feature 先遵循[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)；其他启动由主 Agent 先读取 `next`，随后按唯一的
   [`stage-agent-protocol.md`](references/stage-agent-protocol.md) 形成完整 brief、串行派发一个子 Agent、验收其证据、
-  执行已有 lifecycle CLI，并重新读取 `next`。执行期间的用户交流、早期产品选择、原授权内连续推进、用户可见进展和最早真实增量
+  执行已有 lifecycle CLI，并重新读取 `next`。方案验收、每次派工或续派前，以及接收结果和继续推进前，主 Agent 必须按
+  [派工单位与验收范围](references/stage-agent-protocol.md#dispatch-unit-and-acceptance-scope)履行判断责任。
+  执行期间的用户交流、早期产品选择、原授权内连续推进、用户可见进展和最早真实增量
   展示均遵循该协议；本 router 不重复 brief、结果、检查点、并行资格、纠偏或这些行为规则。
 - **合格小项目的准备批次**：协议判定合格时，默认优先将 Backlog、Spec、Plan 的准备工作一次派给同一执行者，并逐块接受其原有 canonical 结果和 CLI 请求；
   只有协议列出的具体不适用条件才展开为普通阶段。这只合并派工，不改变本表阶段、状态写入或下游候选的生效条件。资格、恢复和 Task

@@ -171,6 +171,30 @@ its stage, Feature/Task, observable result and return conditions through the
 existing brief fields; adding a Task ID does not make an internal step a separate
 deliverable. The existing qualified preparation batch remains available.
 
+The main Agent is responsible for user outcomes, engineering effort, and whether
+the process remains suitable. When accepting a plan, check the first observable
+result and the assumptions most likely to invalidate the route. Within the work
+permitted by `next`, dependencies and authorization, choose what best advances
+the user outcome or resolves a critical uncertainty. Prefer the shortest safe,
+verifiable path through actual use; weigh effort and benefit, coordination cost,
+and task granularity. Judge evidence independently and distinguish inference,
+software tests and real-world observation. Tool preparation does not itself
+deliver the user outcome.
+
+When execution differs from expectations, or local checks improve but the next
+round would still only prepare tools, promptly compare progress against the
+acceptance goal before further investment: identify the risks new evidence
+resolves, why remaining work is necessary, and any shorter safe route. Do this
+without waiting for a mandatory stop; preserve required safety, recovery,
+compatibility, and formal verification.
+
+Correct the route within existing authorization. For a material human decision
+or new authorization, apply the [judgment boundary](#judgment-boundary) before
+committing further effort. If correct application of current rules repeatedly
+misses the goal, or one event exposes a serious general risk, propose a minimal
+rule change and verification through `/sdlc evolve`. Use existing handoffs and
+the mandatory-stop procedure in [§5](#5-evidence-git-and-mandatory-stop).
+
 Before dispatch, the main Agent checks the proposed outcome and verification
 against the applicable stage requirements, product context and current effective
 solution (or the authorized evolve brief). A brief may clarify those requirements;
