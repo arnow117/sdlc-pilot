@@ -84,13 +84,15 @@ description: >
 
 ## 并行
 
+主 Agent 首次派工、收到交回、集成完成或出现影响执行条件的新事实时，按[就绪任务重评](../sdlc/references/stage-agent-protocol.md#reassess-ready-tasks)安排可启动的工作。执行者发现新前置或前提失效时，在宿主允许的反馈点交回调用路径、证据、影响和恢复条件，保留未交付改动。
+
 并行资格、分支/worktree 隔离和集成验收由
 [`stage-agent-protocol.md`](../sdlc/references/stage-agent-protocol.md#3-planning-implementation-integration-and-review)
 唯一确定。本阶段只在主 Agent 已作出该判断后执行授权的一个 Task；否则串行。
 
 ## 完成输出
 
-返回已完成 Task、变更摘要、测试结果、尚未完成或被阻塞的 Task。按 [§6 实现](../sdlc/references/lifecycles/software-delivery.md#6-实现tdd)处理局部修正，用一句话交代具体检查和结果，不能运行就写明未运行和可直接核对的预期。涉及选型时简述重评信号，暂停时说清恢复条件。若存在可查看的真实增量，附上上述入口和证据事实。全部 Task 为 `done` 后进入 `sdlc-validate`。
+返回已完成 Task、变更摘要、测试结果、尚未完成或被阻塞的 Task。按 [§6 实现](../sdlc/references/lifecycles/software-delivery.md#6-实现tdd)处理局部修正，用一句话交代具体检查和结果，不能运行就写明未运行和可直接核对的预期。涉及选型时简述重评信号，暂停时说清恢复条件。若存在可查看的真实增量，附上上述入口和证据事实。主 Agent 核对活动任务已完成后，按 `next` 进入验证。
 
 上游重开或依赖调整后被退回 `todo` 的 Task，在主 Agent 重新确认前不算完成；交付前核对 `feature-projection`
 的 `dependency_review` 没有遗留的不一致。

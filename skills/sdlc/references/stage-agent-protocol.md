@@ -24,7 +24,7 @@ contexts retain their current roles.
 | 每份 brief 必带的材料与安全限制 | [敏感材料与被审计内容](#敏感材料与被审计内容) |
 | 等待、恢复、资源收尾、执行中的交流与继续授权 | [Waiting and recovery](#waiting-and-recovery)；[Verification resource lifecycle](#verification-resource-lifecycle)；[Interaction while work is active](#interaction-while-work-is-active)；[Continuation within existing authorization](#continuation-within-existing-authorization) |
 | 子 Agent 返回什么；主 Agent 如何验收与执行状态变化 | [§4 Results, transitions, and correction](#4-results-transitions-and-correction) |
-| 规划、并行实现、集成与评审的分工 | [§3](#3-planning-implementation-integration-and-review) |
+| 规划、并行实现、集成与评审的分工 | [§3](#3-planning-implementation-integration-and-review)；[任务交回与就绪重评](#reassess-ready-tasks) |
 | 证据何时可复用；上下文改动后是否仍适用；真人验收与多 Feature | [§5](#5-evidence-git-and-mandatory-stop)；[Context prose and evidence applicability](#context-prose-and-evidence-applicability)；[按需人工验收与验证历史](#按需人工验收与验证历史)；[同一候选上的多个 Feature](#同一候选上的多个-feature) |
 | 暂停、恢复与检查点 | [§6 Context and checkpoints](#6-context-and-checkpoints) |
 
@@ -737,8 +737,8 @@ request is not needed for this choice:
 4. dependencies are complete, authorization and resources permit independent writers,
    and source, dependencies, build outputs and runtime resources can be isolated.
 
-Qualified parallel Tasks default to one worktree per Task from the same accepted
-committed integration baseline. Verify the actual checkout, branch, HEAD, ownership
+Qualified parallel Tasks dispatched together start in separate worktrees from
+the same accepted integration commit. Verify the actual checkout, branch, HEAD, ownership
 and required inputs before writing. Uncommitted parent inputs are not assumed visible.
 Known overlapping writes or unresolved interfaces require serial work; drift discovered
 later stops affected work for contract correction. If isolation is unavailable, execute
@@ -747,6 +747,40 @@ serially or stop safely. Single, explicitly serial and read-only work retains it
 Each implementer runs its own necessary tests. The main Agent exclusively owns state
 writes and integration, and performs integration acceptance on the integrated revision.
 Plans that explicitly require serial execution and `/sdlc loop` keep their existing semantics.
+
+### Reassess ready Tasks
+
+Use this rule in direct Build and inside each Feature of `/sdlc loop`. The outer
+Requirement queue stays serial. Host [waiting instructions](#waiting-and-recovery)
+take precedence. If the host requires a return, resume at the next permitted
+opportunity.
+
+1. Before first dispatch, on each handoff or actionable change, and after
+   integration or recovery, reconcile the selected Feature's `feature-projection`
+   at the integration root with the current plan, Git evidence and active writers.
+   Match the Task, dispatch and candidate before consuming a result. Ignore
+   duplicate deliveries and reassess late evidence against the current contract.
+   A self-test or branch handoff alone cannot release a dependent Task.
+2. Use `next` for stage selection. Within Build, consider unowned `todo` Tasks and
+   `blocked` Tasks whose blocker has actually cleared. Check that their full
+   prerequisite chain is done and required inputs are available. Apply the
+   parallel criteria above against both active and proposed writers. Prefer work
+   that produces the earliest usable result or resolves a shared uncertainty.
+   Serialize only the conflicting activity where possible.
+3. When authorized and capacity permits, start newly eligible work without
+   waiting for unrelated siblings. Even one new writer joining active work
+   needs its own isolated worktree based on the latest accepted integration
+   commit containing its prerequisites. Leave unaffected writers on their existing
+   assignments. Each synchronizes at a safe point before serial integration.
+   If only active work remains, follow the host's wait or return instruction.
+   Elapsed time and status requests alone do not trigger polling or reassignment.
+
+If an assumption fails, the implementer reports the observed call path, evidence,
+affected Tasks and what would unblock them in the existing result. Preserve local
+work and pause only affected steps. Investigate an unresolved core requirement
+before considering removal. For a real change to a prerequisite, follow
+[the revision procedure](lightweight-runtime.md#调整任务依赖与下游复核), read back
+the new projection and reassess. A busy device alone does not change the graph.
 
 ### Integration and acceptance
 
@@ -877,8 +911,9 @@ do not use an earlier passing validation to continue review or ship.
 
 `revise-task-dependencies` is a controlled dependency revision, not an ordinary
 stage transition. The main Agent runs its read-only `--dry-run` preview first,
-checks the returned impact list, and then applies it with the preview identifier
-and a non-empty reason. A preview that expired is re-previewed, not forced. The
+checks that the complete proposed set retains every still-required prerequisite,
+reviews the downstream impact, then applies it with the preview identifier and
+a non-empty reason. A preview that expired is re-previewed, not forced. The
 operation never crosses Feature boundaries, never restores a cancelled Task and
 never edits engineering context; the reason, review basis and handover evidence
 stay in the Feature engineering context under the existing prose write conditions.

@@ -529,6 +529,51 @@
         "commit": "49dfd6010b6e5e877badc2264e4517d0f0d7d68b",
         "result": "pass"
       }
+    },
+    "FEAT-task-readiness": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T15:23:37Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-task-readiness.engineering.md": "3d07b4cbd116766ecf74d7886950bbd93307e4e6cfb855392440127eff7b26cd",
+            ".sdlc-v1/context/REQ-task-readiness.product.md": "277531300b9eb01ee38ef402335c3bc44be32fcddacd6134ea418249f7f152ff"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-23T15:23:37Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-task-readiness.engineering.md",
+      "id": "FEAT-task-readiness",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-task-readiness",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "in_progress",
+      "tasks": {
+        "T01": {
+          "depends_on": [],
+          "id": "T01",
+          "status": "done",
+          "title": "将就绪判断贯通到日常派工与交付",
+          "updated_at": "2026-12-23T15:30:57Z"
+        }
+      },
+      "updated_at": "2026-12-23T15:30:57Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
     }
   },
   "requirements": {
@@ -723,6 +768,29 @@
       "status": "released",
       "title": "动态调整同一 Feature 内的任务依赖",
       "updated_at": "2026-12-23T13:23:13Z"
+    },
+    "REQ-task-readiness": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T15:22:39Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-task-readiness.product.md": "277531300b9eb01ee38ef402335c3bc44be32fcddacd6134ea418249f7f152ff"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-23T15:22:38Z",
+      "depends_on": [],
+      "description": "",
+      "domain": "general",
+      "feature_id": "FEAT-task-readiness",
+      "id": "REQ-task-readiness",
+      "priority": "P1",
+      "product_context_ref": ".sdlc-v1/context/REQ-task-readiness.product.md",
+      "status": "in_delivery",
+      "title": "任务交回时重评就绪工作",
+      "updated_at": "2026-12-23T15:30:57Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",

@@ -10,6 +10,7 @@
 ### 使用说明
 
 - `goal` 写可观察结果；`out_of_scope` 明确未授权范围；`settled_interfaces` 只写已定 API、DTO、所有权或兼容性合同。
+- Build 的 `dependencies` 写实际使用的前置产物及版本。把待证前提和检查放进 `required_verification`，明确资源占用边界。发现新前置或原假设失效时，通过 `evidence` 和 `unresolved_items` 交回实际调用路径、证据、受影响任务及恢复条件，保留现场，交由主 Agent 处理写权和依赖变更。
 - `context_refs` 指向当前项目、产品、工程上下文和已有证据；详细背景放在这些权威位置，不在 brief 重复粘贴。
 - 按[交付单位与验收范围](../stage-agent-protocol.md#dispatch-unit-and-acceptance-scope)选择完整工作，用现有 `goal`、`completion_conditions`、`required_verification` 说明交付物、交回条件和必要检查；内部步骤不各自派单，新增验收要求不能只写在 brief 中。
 - `allowed_transitions` 只列当前已获授权的、有序 lifecycle 请求；没有时保留空列表。`--repo` 由主 Agent 固定，子 Agent 不提供或覆盖。
@@ -19,7 +20,7 @@
 - 若检查会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型模型、fixture、缓存、下载解包、安装目录和隔离副本），在准备前按[验证资源生命周期](../stage-agent-protocol.md#verification-resource-lifecycle)通过既有字段交接必要事实。
 - 实现派工在 `context_refs`/`dependencies` 中引用规划基线与前置结果，`required_verification` 包含写入前的基线复核及实际完成检查；`completion_conditions` 给出期望退出码和关键结果。特有停止条件写入下方补充，不复制阶段协议 §5 的计数规则。
 - 隔离 Task 的正式根、集成登记、身份、已知落点或待宿主分配信息、基线和现行只读来源按[阶段协议](../stage-agent-protocol.md#2-dispatch-contract)交接，必要事实无法核实时停下。
-- 并行 Task 在既有字段中交接已接受的共同提交、已知落点或宿主分配信息、独立写集、依赖来源、输出与服务资源、集成验证及恢复证据。
+- 同轮并行 Task 在既有字段中交接已接受的共同提交、已知落点或宿主分配信息、独立写集、依赖来源、输出与服务资源、集成验证及恢复证据。
 - 引用需在实际执行 worktree 可读；未提交或跨环境不可读的必要来源只内联最小事实/摘录并注明来源，不能只给不存在的路径。交接自足不等于粘贴整份上下文。
 - 每次派工均显式保留下方两条安全限制，不因专业角色未加载 security 或曾经发送过而省略。
 

@@ -23,6 +23,8 @@ updated: 2026-09-05
 
 涉及并行 Task 时，核对[集成与恢复契约](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)及其证据，按当前有效方案检查覆盖与缺口。
 
+对影响交付的依赖判断，沿实际调用路径查漏掉的前置、被当作硬依赖的假设或资源互斥、为绕开核心问题而删除的约束，以及变更后仍引用的旧证据。用反例说明影响；有明确串行要求或隔离条件不足时，串行本身不是缺陷。
+
 ## Review input and scope
 
 主 Agent 给独立 review Agent（或串行 fallback）提供已确认的产品 artifact、当前有效方案中的实际设计理由和适用契约、

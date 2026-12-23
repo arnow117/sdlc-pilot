@@ -42,7 +42,7 @@ distilled-from: [Zts0hg/codexspec]
    记录问题、约束和证据范围，不把普通实现默认值或已经给出的答案重问一遍。
    先按[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)核对适用的确认依据；有缺口时从对应问题继续讨论，必要时提前展示第 2 步选定的原型。
 5. 用 Given/When/Then 或具体例子覆盖主路径、失败路径和边界。
-6. 明确术语、业务规则、不变量、体验约束和非功能要求。
+6. 明确术语、业务规则、不变量、体验约束和非功能要求。区分用户指定的结果或必经路线与可替换的实现选择，保留确认依据。
 7. 将结论直接写回 `product_context_ref` 指向的 Markdown；按
    [`sdlc-product-design` 的产品决策来源规则](../sdlc-product-design/SKILL.md#产品上下文结构)
    保留当前决定的确认或委托来源、未决问题与结果指标。交付产品评审时，按[产品上下文模板](../sdlc/references/templates/PRODUCT.md)更新捕获稿的开篇，让读者从场景进入规格。

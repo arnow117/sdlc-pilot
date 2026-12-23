@@ -84,6 +84,9 @@ python3 scripts/lifecycle_state.py --repo /path/to/project next
 
 `status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
 
+普通 Build 和 `/sdlc loop` 在同一 Feature 内都按[就绪任务重评](skills/sdlc/references/stage-agent-protocol.md#reassess-ready-tasks)推进，无须另开模式。
+例如，接口和帮助文档并行开发，客户端只依赖接口。接口分支自测通过后，先集成并复测。确认完成后，主 Agent 可以从包含接口的新提交派出客户端任务，无须等待独立的文档工作。若两项操作争用同一台设备，只错开设备使用时间。
+
 同一交付项里调整任务先后时，先预览影响再应用：
 
 ```bash

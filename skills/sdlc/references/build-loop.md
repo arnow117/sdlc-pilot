@@ -45,12 +45,15 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> readyqueue
 
 ```text
 plan
-  → build（逐 Task TDD）
+  → build（按就绪任务推进 TDD）
   → validate
   → review
   → completion check
   → ship
 ```
+
+外层按 Requirement 串行。单个 Feature 内沿用普通 Build 的[就绪任务重评](stage-agent-protocol.md#reassess-ready-tasks)，
+在任务交回或条件变化时安排下一项工作。`readyqueue` 只用于选择 Requirement。
 
 每一轮按 [`stage-agent-protocol.md`](stage-agent-protocol.md) 派工、等待、验收和推进状态；该协议也唯一规定
 同阶段修正、跨 Feature 交接、证据复用、检查点和并行资格。研发上下文保存设计、Task 细节、测试策略、失败教训和
