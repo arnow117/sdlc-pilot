@@ -225,6 +225,24 @@
             ".sdlc-v1/context/REQ-parallel-task-isolation.product.md": "6c8759ee5b34b6fbf1a84fcbc6b42240e9b17acc2d6888716f05434a8c36ea44"
           },
           "normalization": "context-v1"
+        },
+        "review": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T11:48:06Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-parallel-task-isolation.engineering.md": "5ebb5ccfffa7c11d515f91c3169a2a169464e67f20e646486a430c41fdc44989",
+            ".sdlc-v1/context/REQ-parallel-task-isolation.product.md": "6c8759ee5b34b6fbf1a84fcbc6b42240e9b17acc2d6888716f05434a8c36ea44"
+          },
+          "normalization": "context-v1"
+        },
+        "validation": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T11:45:12Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-parallel-task-isolation.engineering.md": "5ebb5ccfffa7c11d515f91c3169a2a169464e67f20e646486a430c41fdc44989",
+            ".sdlc-v1/context/REQ-parallel-task-isolation.product.md": "6c8759ee5b34b6fbf1a84fcbc6b42240e9b17acc2d6888716f05434a8c36ea44"
+          },
+          "normalization": "context-v1"
         }
       },
       "branch": "main",
@@ -238,11 +256,11 @@
       },
       "requirement_id": "REQ-parallel-task-isolation",
       "review": {
-        "at": null,
-        "by": null,
-        "decision": "pending"
+        "at": "2026-12-23T11:48:06Z",
+        "by": "sdlc-review",
+        "decision": "approved"
       },
-      "status": "in_progress",
+      "status": "reviewed",
       "tasks": {
         "T01": {
           "depends_on": [],
@@ -252,12 +270,12 @@
           "updated_at": "2026-12-23T11:40:07Z"
         }
       },
-      "updated_at": "2026-12-23T11:40:07Z",
+      "updated_at": "2026-12-23T11:48:06Z",
       "validation": {
-        "at": null,
-        "command": null,
-        "commit": null,
-        "result": "pending"
+        "at": "2026-12-23T11:45:12Z",
+        "command": "bash scripts/validate-skills",
+        "commit": "26a3bc20cac85da55047d0ed596da2b22c4229fd",
+        "result": "pass"
       }
     },
     "FEAT-security-scan": {
@@ -545,9 +563,9 @@
       "id": "REQ-parallel-task-isolation",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-parallel-task-isolation.product.md",
-      "status": "in_delivery",
+      "status": "validated",
       "title": "同一需求多任务并行开发的目录隔离与合并验证",
-      "updated_at": "2026-12-23T11:40:07Z"
+      "updated_at": "2026-12-23T11:48:06Z"
     },
     "REQ-security-scan": {
       "acceptance": {
