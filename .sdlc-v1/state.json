@@ -480,7 +480,7 @@
         },
         "review": {
           "algorithm": "sha256",
-          "at": "2026-12-23T13:04:36Z",
+          "at": "2026-12-23T13:21:21Z",
           "documents": {
             ".sdlc-v1/context/FEAT-task-dependencies.engineering.md": "b1bd09be4796dbbd0cc915b279063313bc1d0cb690f26815a8fa69441326f6da",
             ".sdlc-v1/context/REQ-task-dependencies.product.md": "e015c4890fbadc0e5b8255060d23b8a31bfd98f74310d3d67d3a980bb5c512e6"
@@ -489,7 +489,7 @@
         },
         "validation": {
           "algorithm": "sha256",
-          "at": "2026-12-23T13:02:02Z",
+          "at": "2026-12-23T13:18:33Z",
           "documents": {
             ".sdlc-v1/context/FEAT-task-dependencies.engineering.md": "b1bd09be4796dbbd0cc915b279063313bc1d0cb690f26815a8fa69441326f6da",
             ".sdlc-v1/context/REQ-task-dependencies.product.md": "e015c4890fbadc0e5b8255060d23b8a31bfd98f74310d3d67d3a980bb5c512e6"
@@ -508,7 +508,7 @@
       },
       "requirement_id": "REQ-task-dependencies",
       "review": {
-        "at": "2026-12-23T13:04:36Z",
+        "at": "2026-12-23T13:21:21Z",
         "by": "sdlc-review",
         "decision": "approved"
       },
@@ -522,11 +522,11 @@
           "updated_at": "2026-12-23T12:57:12Z"
         }
       },
-      "updated_at": "2026-12-23T13:04:36Z",
+      "updated_at": "2026-12-23T13:21:21Z",
       "validation": {
-        "at": "2026-12-23T13:02:02Z",
+        "at": "2026-12-23T13:18:33Z",
         "command": "bash scripts/validate-skills",
-        "commit": "9b1474d9daf1302c667202ed655d0aa44f119c51",
+        "commit": "49dfd6010b6e5e877badc2264e4517d0f0d7d68b",
         "result": "pass"
       }
     }
@@ -722,7 +722,7 @@
       "product_context_ref": ".sdlc-v1/context/REQ-task-dependencies.product.md",
       "status": "validated",
       "title": "动态调整同一 Feature 内的任务依赖",
-      "updated_at": "2026-12-23T13:04:36Z"
+      "updated_at": "2026-12-23T13:21:21Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",
