@@ -565,9 +565,9 @@
       "engineering_context_ref": ".sdlc-v1/context/FEAT-task-readiness.engineering.md",
       "id": "FEAT-task-readiness",
       "release": {
-        "at": null,
-        "commit": null,
-        "status": "pending"
+        "at": "2026-12-23T15:56:56Z",
+        "commit": "0775474dad31d73be586545ed9d6dc994a078c48",
+        "status": "released"
       },
       "requirement_id": "REQ-task-readiness",
       "review": {
@@ -575,7 +575,7 @@
         "by": "sdlc-review",
         "decision": "approved"
       },
-      "status": "reviewed",
+      "status": "released",
       "tasks": {
         "T01": {
           "depends_on": [],
@@ -585,7 +585,7 @@
           "updated_at": "2026-12-23T15:46:53Z"
         }
       },
-      "updated_at": "2026-12-23T15:52:44Z",
+      "updated_at": "2026-12-23T15:56:56Z",
       "validation": {
         "at": "2026-12-23T15:51:04Z",
         "command": "bash scripts/validate-skills",
@@ -806,9 +806,9 @@
       "id": "REQ-task-readiness",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-task-readiness.product.md",
-      "status": "validated",
+      "status": "released",
       "title": "任务交回时重评就绪工作",
-      "updated_at": "2026-12-23T15:52:44Z"
+      "updated_at": "2026-12-23T15:56:56Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",
