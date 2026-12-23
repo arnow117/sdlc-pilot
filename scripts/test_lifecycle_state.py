@@ -4187,6 +4187,36 @@ class TaskDependencyRevisionTest(LifecycleFixture):
         ):
             lifecycle_state.record_validation(repo=self.repo, feature_id=self.feature_id, result="pass")
 
+    def test_state_identity_conflict_before_replacement_reports_no_write(self) -> None:
+        self.prepare_chain()
+        args = ["--repo", str(self.repo), "revise-task-dependencies", "--feature-id", self.feature_id,
+                "--task-id", "TASK-X", "--depends-on", "TASK-A"]
+        preview = json.loads(self.cli(*args[2:], "--dry-run").stdout)
+        args.extend(["--expect", preview["preview_id"], "--reason", "check identity"])
+        before = self.state_bytes()
+        path = lifecycle_state.state_path(self.repo)
+        write = lifecycle_state._write_replacement
+
+        def conflict(*args, **kwargs):
+            values = [kwargs["expected_identity"]] * checks + [None]
+            with mock.patch.object(lifecycle_state, "_state_identity", side_effect=values):
+                return write(*args, **kwargs)
+
+        for checks in (0, 1):
+            with (
+                self.subTest(successful_identity_checks=checks),
+                mock.patch.object(lifecycle_state, "_write_replacement", conflict),
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                self.assertEqual(lifecycle_state.main(args), 2)
+                lines = stderr.getvalue().splitlines()
+                expected = "state-changed-before-replace" if checks else "state-changed-before-write"
+                self.assertIn(expected, lines[0])
+                details = json.loads(lines[1].removeprefix("error-details: "))
+                self.assertIs(details["state_changed"], False)
+                self.assertEqual(self.state_bytes(), before)
+                self.assertEqual(list(path.parent.glob(".state-*.json")), [])
+
     def test_dependency_revision_write_failure_reports_unknown_change(self) -> None:
         self.prepare_chain()
         lifecycle_state.set_task_status(

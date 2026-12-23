@@ -961,8 +961,8 @@ or formal commit-binding requirements.
   `reviewed`，拟交付和拟登记 commit 必须与 `validation.commit` 相同。即使直接进入 Ship，
   也要在任何外部动作前读取当前 `feature-projection`。核对 `feature.tasks` 中至少有一个
   未取消任务且所有未取消任务均为 `done`，并确认 `dependency_review.stale_completed_tasks`
-  为空。旧图中若仍有任务依赖已取消的前置，暂停发布并回到 Build 复核，不能等到
-  `record-release` 才检查。预检使用
+  为空。任一条件不满足时，暂停发布并回到 Build 复核。已取消任务自身保留的历史依赖
+  不阻挡交付。未取消任务直接或间接依赖已取消的前置时仍须拦截。预检使用
   `git rev-parse --is-inside-work-tree`、`git rev-parse --verify 'HEAD^{commit}'`、
   `git status --porcelain=v1 --untracked-files=all -- . ':(glob,exclude).sdlc-v1/**'`
   和 `git diff --quiet <validation-commit> HEAD -- . ':(glob,exclude).sdlc-v1/**'`，

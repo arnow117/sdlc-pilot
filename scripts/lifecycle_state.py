@@ -2363,7 +2363,12 @@ def revise_task_dependencies(
         details = exc.details if isinstance(exc, LifecycleStateError) else None
         if details and details.get("operation") == "revise-task-dependencies":
             raise
-        if write_requested and code != "cannot-create-state-temporary-file":
+        # Both identity checks run before os.replace. Another writer may
+        # have changed the file, but this operation did not replace it.
+        rejected_before_replace = code in {
+            "state-changed-before-write", "cannot-create-state-temporary-file", "state-changed-before-replace",
+        }
+        if write_requested and not rejected_before_replace:
             recovery = _unknown_dependency_revision_details(feature_id=feature_id, task_id=task_id)
             raise LifecycleStateError(code, details={**(details or {}), **recovery}) from exc
         rejection = _dependency_revision_rejection(
