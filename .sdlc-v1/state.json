@@ -540,6 +540,24 @@
             ".sdlc-v1/context/REQ-task-readiness.product.md": "277531300b9eb01ee38ef402335c3bc44be32fcddacd6134ea418249f7f152ff"
           },
           "normalization": "context-v1"
+        },
+        "review": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T15:52:44Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-task-readiness.engineering.md": "3d07b4cbd116766ecf74d7886950bbd93307e4e6cfb855392440127eff7b26cd",
+            ".sdlc-v1/context/REQ-task-readiness.product.md": "277531300b9eb01ee38ef402335c3bc44be32fcddacd6134ea418249f7f152ff"
+          },
+          "normalization": "context-v1"
+        },
+        "validation": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T15:51:04Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-task-readiness.engineering.md": "3d07b4cbd116766ecf74d7886950bbd93307e4e6cfb855392440127eff7b26cd",
+            ".sdlc-v1/context/REQ-task-readiness.product.md": "277531300b9eb01ee38ef402335c3bc44be32fcddacd6134ea418249f7f152ff"
+          },
+          "normalization": "context-v1"
         }
       },
       "branch": "main",
@@ -553,11 +571,11 @@
       },
       "requirement_id": "REQ-task-readiness",
       "review": {
-        "at": null,
-        "by": null,
-        "decision": "pending"
+        "at": "2026-12-23T15:52:44Z",
+        "by": "sdlc-review",
+        "decision": "approved"
       },
-      "status": "in_progress",
+      "status": "reviewed",
       "tasks": {
         "T01": {
           "depends_on": [],
@@ -567,12 +585,12 @@
           "updated_at": "2026-12-23T15:46:53Z"
         }
       },
-      "updated_at": "2026-12-23T15:46:53Z",
+      "updated_at": "2026-12-23T15:52:44Z",
       "validation": {
-        "at": null,
-        "command": null,
-        "commit": null,
-        "result": "pending"
+        "at": "2026-12-23T15:51:04Z",
+        "command": "bash scripts/validate-skills",
+        "commit": "0775474dad31d73be586545ed9d6dc994a078c48",
+        "result": "pass"
       }
     }
   },
@@ -788,9 +806,9 @@
       "id": "REQ-task-readiness",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-task-readiness.product.md",
-      "status": "in_delivery",
+      "status": "validated",
       "title": "任务交回时重评就绪工作",
-      "updated_at": "2026-12-23T15:46:53Z"
+      "updated_at": "2026-12-23T15:52:44Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",
