@@ -82,3 +82,10 @@ CLI 只识别已登记状态。未登记的写者、证据适用性和已无痕�
 相对 `34f64c0`，四个变更文件包括两份插件清单、变更日志以及本证据文件追加的授权说明。首次隔离检查显示 PASS，但外层 zsh 赋值失败，未取得脚本退出码。随后直接在候选提交执行 `bash scripts/validate-skills`，2026-12-23 13:15:00–13:18:16 UTC，Darwin arm64，Python 3.15.2，Git 2.56.0。工具返回退出码 0，11 组共 349 项通过，含生命周期 155 项，仍有前述 ResourceWarning。`git diff --check 34f64c0 HEAD` 退出 0。验证前后完整提交号、干净工作区与四文件差异摘要一致。
 
 独立评审批准候选 `49dfd60`。评审分别核对两版 Git 归档与 Git 树的内容、路径、权限和链接。主 Agent 登记后核实状态为 reviewed，四处验收指纹均匹配，活动任务已完成，失效完成项为空，候选的非生命周期路径无差异。
+
+### v12.2.0 发布回执
+
+- 原子推送成功。远端 main 从 `34f64c0` 快进至 `a4ea78bba5d02d291beca8a72161c1121aa8e326`，仅比候选多两份交接记录。带注释标签对象 `cdec1f4b413721ffc49063f94c468cdb214509d7` 解引用与 GitHub 提交查询均为批准的 `49dfd6010b6e5e877badc2264e4517d0f0d7d68b`。
+- 实际下载 GitHub `tarball/v12.2.0`，本次为 1,213,784 字节，SHA-256 为 `be1a0fbc3935339eb3d2b49f64dde9471335df7289d11574e7e3089f8d4976a4`。以提交和解包内容为版本依据。新目录解包核对全部 280 个文件和链接、执行位、三处版本、12 个技能入口与投影均匹配。复跑上游重开、重新确认与在途阻断场景通过。分发包中执行 `python3 -B -m unittest discover -s scripts -p test_lifecycle_state.py -k TaskDependencyRevisionTest`，32 项通过，退出 0。
+- `gh release create v12.2.0 --verify-tag --latest` 成功。[v12.2.0 正式发行](https://github.com/arnow117/sdlc-pilot/releases/tag/v12.2.0) 的 ID 为 `494623313`，发布时间为 2026-12-23 13:22:54 UTC。Release 和 latest 均指向 v12.2.0，公开、非草稿、非预发行，发布说明与预期一致，无额外附件。
+- 观察窗口内未出现版本或分发异常，未触发回滚。已按候选提交登记 released，四处验收指纹匹配。未对真实项目执行任务重排。

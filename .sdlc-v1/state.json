@@ -502,9 +502,9 @@
       "engineering_context_ref": ".sdlc-v1/context/FEAT-task-dependencies.engineering.md",
       "id": "FEAT-task-dependencies",
       "release": {
-        "at": null,
-        "commit": null,
-        "status": "pending"
+        "at": "2026-12-23T13:23:13Z",
+        "commit": "49dfd6010b6e5e877badc2264e4517d0f0d7d68b",
+        "status": "released"
       },
       "requirement_id": "REQ-task-dependencies",
       "review": {
@@ -512,7 +512,7 @@
         "by": "sdlc-review",
         "decision": "approved"
       },
-      "status": "reviewed",
+      "status": "released",
       "tasks": {
         "T01": {
           "depends_on": [],
@@ -522,7 +522,7 @@
           "updated_at": "2026-12-23T12:57:12Z"
         }
       },
-      "updated_at": "2026-12-23T13:21:21Z",
+      "updated_at": "2026-12-23T13:23:13Z",
       "validation": {
         "at": "2026-12-23T13:18:33Z",
         "command": "bash scripts/validate-skills",
@@ -720,9 +720,9 @@
       "id": "REQ-task-dependencies",
       "priority": "P2",
       "product_context_ref": ".sdlc-v1/context/REQ-task-dependencies.product.md",
-      "status": "validated",
+      "status": "released",
       "title": "动态调整同一 Feature 内的任务依赖",
-      "updated_at": "2026-12-23T13:21:21Z"
+      "updated_at": "2026-12-23T13:23:13Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",
