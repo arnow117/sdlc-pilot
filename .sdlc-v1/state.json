@@ -215,6 +215,51 @@
         "result": "pass"
       }
     },
+    "FEAT-parallel-task-isolation": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T11:18:49Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-parallel-task-isolation.engineering.md": "5ebb5ccfffa7c11d515f91c3169a2a169464e67f20e646486a430c41fdc44989",
+            ".sdlc-v1/context/REQ-parallel-task-isolation.product.md": "6c8759ee5b34b6fbf1a84fcbc6b42240e9b17acc2d6888716f05434a8c36ea44"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-23T11:18:49Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-parallel-task-isolation.engineering.md",
+      "id": "FEAT-parallel-task-isolation",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-parallel-task-isolation",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "in_progress",
+      "tasks": {
+        "T01": {
+          "depends_on": [],
+          "id": "T01",
+          "status": "done",
+          "title": "落实同一 Feature 的 worktree 隔离、集成与恢复",
+          "updated_at": "2026-12-23T11:29:44Z"
+        }
+      },
+      "updated_at": "2026-12-23T11:29:44Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
+    },
     "FEAT-security-scan": {
       "acceptance": {
         "plan": {
@@ -482,17 +527,27 @@
       "updated_at": "2026-11-21T03:29:50Z"
     },
     "REQ-parallel-task-isolation": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T11:16:40Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-parallel-task-isolation.product.md": "6c8759ee5b34b6fbf1a84fcbc6b42240e9b17acc2d6888716f05434a8c36ea44"
+          },
+          "normalization": "context-v1"
+        }
+      },
       "created_at": "2026-12-17T00:19:03Z",
       "depends_on": [],
       "description": "记录同一需求三个任务并行修改、依赖与产物隔离、合并冲突及独立重建场景，后续单独讨论。",
       "domain": "sdlc-orchestration",
-      "feature_id": null,
+      "feature_id": "FEAT-parallel-task-isolation",
       "id": "REQ-parallel-task-isolation",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-parallel-task-isolation.product.md",
-      "status": "captured",
+      "status": "in_delivery",
       "title": "同一需求多任务并行开发的目录隔离与合并验证",
-      "updated_at": "2026-12-23T06:54:37Z"
+      "updated_at": "2026-12-23T11:29:44Z"
     },
     "REQ-security-scan": {
       "acceptance": {

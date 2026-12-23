@@ -21,6 +21,8 @@ updated: 2026-09-05
 `record-review` 请求，由主 Agent 验证后执行。角色映射与不可用 fallback 按协议的
 [运行时选择](../sdlc/references/stage-agent-protocol.md#runtime-selection)读取所选适配；更换传输方式或专业角色卡不替代独立性与模型要求。
 
+涉及并行 Task 时，核对[集成与恢复契约](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)及其证据，按当前有效方案检查覆盖与缺口。
+
 ## Review input and scope
 
 主 Agent 给独立 review Agent（或串行 fallback）提供已确认的产品 artifact、当前有效方案中的实际设计理由和适用契约、

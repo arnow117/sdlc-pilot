@@ -17,6 +17,8 @@ description: >
 改动面选择，不增加新的行为评估流程。配置运行时支持独立执行者时，由与实现者不同的执行者实际运行当前候选的必要检查；
 模型映射与不可用 fallback 按协议的[运行时选择](../sdlc/references/stage-agent-protocol.md#runtime-selection)读取所选适配；T3 run 完成不能代替独立验证。
 
+涉及并行 Task 时，核对[集成与恢复契约](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)及其证据，按当前有效方案检查覆盖与缺口。
+
 ## 输入
 
 - Feature projection 及其两个上下文。

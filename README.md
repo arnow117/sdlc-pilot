@@ -50,6 +50,8 @@ $sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限
 
 一条需求（Requirement）描述要解决的问题和验收标准。进入交付时，为它建立一个交付项（Feature），再拆成实现任务（Task）。同一仓库可以并行跟踪多条需求。
 
+同一 Feature 的独立 Task 满足并行条件时默认使用隔离 worktree，按[协作纪律](skills/sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)串行集成与恢复。
+
 ```text
 产品设计    收集需求 → 明确范围和验收标准
                               ↓

@@ -181,8 +181,11 @@ and task granularity. Judge evidence independently and distinguish inference,
 software tests and real-world observation. Tool preparation does not itself
 deliver the user outcome.
 
-For dispatch or continuation, default to the Feature's registered development
+For serial dispatch or continuation, default to the Feature's registered development
 branch and actual worktree, subject to existing branch, host, and stage rules.
+For qualified parallel Tasks of one Feature, default to isolated worktrees as in
+[§3](#3-planning-implementation-integration-and-review) and the
+[collaboration discipline](collaboration-discipline.md#54-多-agent-task-分支协议).
 Hand off writers serially or use permitted non-conflicting parallel work;
 independent read-only review does not itself require a source copy. Identify the
 relevant revision, Git diff and history, and any necessary uncommitted inputs in
@@ -191,7 +194,7 @@ into chains of directories or copied patches.
 
 Do not require a new materials directory. When external materials are needed,
 prefer one existing materials root for the same Requirement; retain necessary
-per-run evidence separately within it when needed to prevent overwrites. Isolate
+per-run evidence separately within it when needed to prevent overwrites. Outside qualified parallel Tasks, isolate
 only to the minimum scope justified by a concrete need, such as conflicting
 concurrent work, a required clean build, installation or rollback, safety, or a
 user request. Isolating runtime resources does not itself require a source copy.
@@ -707,13 +710,24 @@ For implementation, split work by independently acceptable units, not by a fixed
 frontend/backend/domain pattern. Agree shared implementation interfaces first;
 serial execution is required while one of those interfaces or a dependency remains
 unresolved. This does not prevent the main Agent from first obtaining independent,
-read-only analysis from Spec into the planning stage. The main Agent may allow
-parallel implementation work only after verifying all of these conditions:
+read-only analysis from Spec into the planning stage. When multiple implementation
+Tasks of the same Feature are ready, the main Agent proactively checks the following
+conditions before dispatch. If they hold and no serial execution is prescribed,
+dispatch them in parallel by default, each in an isolated worktree. A further user
+request is not needed for this choice:
 
 1. the interface is stable;
 2. write scopes do not overlap;
 3. each unit has independent acceptance and verification; and
-4. existing branch/worktree isolation can keep runtime resources separate.
+4. dependencies are complete, authorization and resources permit independent writers,
+   and source, dependencies, build outputs and runtime resources can be isolated.
+
+Qualified parallel Tasks default to one worktree per Task from the same accepted
+committed integration baseline. Verify the actual checkout, branch, HEAD, ownership
+and required inputs before writing. Uncommitted parent inputs are not assumed visible.
+Known overlapping writes or unresolved interfaces require serial work; drift discovered
+later stops affected work for contract correction. If isolation is unavailable, execute
+serially or stop safely. Single, explicitly serial and read-only work retains its rules.
 
 Each implementer runs its own necessary tests. The main Agent exclusively owns state
 writes and integration, and performs integration acceptance on the integrated revision.

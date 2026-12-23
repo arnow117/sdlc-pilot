@@ -19,6 +19,13 @@ gap and stop the dependent dispatch; do not silently switch provider or mechanis
 A top-level thread is only for a user explicitly requesting a new thread, never a
 substitute for a stage child.
 
+For qualified parallel Tasks of one Feature, use the host's native `delegate_task`
+with `isolation: "worktree"`. The host derives it from the parent commit. Verify the
+actual checkout root, branch, HEAD, committed baseline and accessible dependencies;
+uncommitted parent changes are not included. Do not create a child checkout with
+shell commands. If the host cannot provide the accepted baseline or isolation,
+execute serially or stop safely under the shared protocol.
+
 ## Observe, accept and recover
 
 Follow the running delegate's actual host `next`. If it requires ending the turn,

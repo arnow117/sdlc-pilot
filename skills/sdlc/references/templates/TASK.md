@@ -18,6 +18,7 @@
 - 准备批次在所选 adapter 的同一派工消息中为每个阶段各附一份本合同；共享事实可引用，但每块保留自身的 `stage`、`write_scope` 和 `allowed_transitions`。完整规则见[阶段协议](../stage-agent-protocol.md#bounded-preparation-batch-for-small-projects)。
 - 若检查会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型模型、fixture、缓存、下载解包、安装目录和隔离副本），在准备前按[验证资源生命周期](../stage-agent-protocol.md#verification-resource-lifecycle)通过既有字段交接必要事实。
 - 实现派工在 `context_refs`/`dependencies` 中引用规划基线与前置结果，`required_verification` 包含写入前的基线复核及实际完成检查；`completion_conditions` 给出期望退出码和关键结果。特有停止条件写入下方补充，不复制阶段协议 §5 的计数规则。
+- 并行 Task 在既有字段中交接已接受的共同提交、真实落点、独立写集、依赖来源、输出与服务资源、集成验证及恢复证据。
 - 引用需在实际执行 worktree 可读；未提交或跨环境不可读的必要来源只内联最小事实/摘录并注明来源，不能只给不存在的路径。交接自足不等于粘贴整份上下文。
 - 每次派工均显式保留下方两条安全限制，不因专业角色未加载 security 或曾经发送过而省略。
 

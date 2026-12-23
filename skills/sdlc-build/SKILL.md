@@ -26,7 +26,7 @@ description: >
 1. 读取 `feature-projection --feature-id <feature-id>`。
 2. 读取 `engineering_context_ref` 与 `product_context_ref`。按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读实现方法，沿用已确认的计划和验证范围，不重走规划。
 3. 核对登记 branch、实际 worktree 根目录、当前显式本地 branch 与完整 HEAD。分支用途或身份不明时暂停相应写入，交主 Agent 核实，不自行 checkout 或编辑 state。
-   - 仅当 brief 明确授权[隔离 Task 分支](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)时，分别核对 Feature 登记的集成分支与任务的 worktree、分支、已接受的集成基线和写入范围。全部匹配才可执行，保留原 Feature 登记。任务分支不另写进度。
+   - 并行资格满足且 brief 明确授权[隔离 Task 分支](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)时，分别核对 Feature 登记的集成分支与任务的 worktree、分支、已接受的集成基线和写入范围。全部匹配才可执行，保留原 Feature 登记。任务分支不另写进度。
    - Feature 实际开发位置与登记不一致时，由主 Agent 按[开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)完成同 Feature 写入者交接、迁移审计与受控修正后，用实际 worktree 重新发送完整 brief。混合布局按该节使用既有外部交接证据。
 4. 对当前流程中新规划的非简单 Feature，确认研发上下文已经记录复用评估及决定；若缺失，或实现前发现候选框架、依赖能力与原评估明显不符，返回 `sdlc-plan` 更新设计，不在 build 阶段临时拍板引入框架。
 5. 读取 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)；若本 Task 影响用户可见操作，同步更新唯一 usage 入口及其详细参数/操作链接。

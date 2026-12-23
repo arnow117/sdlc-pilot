@@ -26,6 +26,7 @@ for path in \
   scripts/test_lifecycle_state.py \
   scripts/test_backlog.py \
   scripts/test_scenarios.py \
+  scripts/test_worktree_isolation.py \
   scripts/test_contrast_check.py \
   scripts/test_hallmark_catalog.py \
   scripts/vibe_test.py \
@@ -432,6 +433,7 @@ for test_file in \
   scripts/test_lifecycle_state.py \
   scripts/test_backlog.py \
   scripts/test_scenarios.py \
+  scripts/test_worktree_isolation.py \
   scripts/test_contrast_check.py \
   scripts/test_hallmark_catalog.py \
   scripts/test_unslop_snapshot.py \

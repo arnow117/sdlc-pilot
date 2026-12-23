@@ -11,10 +11,11 @@ bash scripts/validate-skills
 git diff --check
 ```
 
-前者检查结构、引用和协议文本，并运行八组 Python 测试：
+前者检查结构、引用和协议文本，并运行下列 Python 测试：
 
 - [lifecycle](../scripts/test_lifecycle_state.py)：状态转换、Git 版本、恢复及多 clone；
 - [backlog](../scripts/test_backlog.py)：只读投影、看板和 HTML 转义；
+- [隔离与集成示例](../scripts/test_worktree_isolation.py) 使用临时真实 Git 仓库检查工作树、冲突及合成依赖。它不证明 Agent 或宿主自动遵守协作规则。
 - [共享场景](../scripts/test_scenarios.py)：六个初始仓库、参考操作及正确和错误结果断言；按需人工验收、批准型重记与发布登记的可观察行为断言；
 - [contrast](../scripts/test_contrast_check.py)：颜色解析、对比度和 CLI；
 - [Hallmark catalog](../scripts/test_hallmark_catalog.py)：目录、召回、同步及失败保护。
