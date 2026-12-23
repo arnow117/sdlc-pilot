@@ -250,9 +250,9 @@
       "engineering_context_ref": ".sdlc-v1/context/FEAT-parallel-task-isolation.engineering.md",
       "id": "FEAT-parallel-task-isolation",
       "release": {
-        "at": null,
-        "commit": null,
-        "status": "pending"
+        "at": "2026-12-23T11:50:53Z",
+        "commit": "26a3bc20cac85da55047d0ed596da2b22c4229fd",
+        "status": "released"
       },
       "requirement_id": "REQ-parallel-task-isolation",
       "review": {
@@ -260,7 +260,7 @@
         "by": "sdlc-review",
         "decision": "approved"
       },
-      "status": "reviewed",
+      "status": "released",
       "tasks": {
         "T01": {
           "depends_on": [],
@@ -270,7 +270,7 @@
           "updated_at": "2026-12-23T11:40:07Z"
         }
       },
-      "updated_at": "2026-12-23T11:48:06Z",
+      "updated_at": "2026-12-23T11:50:53Z",
       "validation": {
         "at": "2026-12-23T11:45:12Z",
         "command": "bash scripts/validate-skills",
@@ -563,9 +563,9 @@
       "id": "REQ-parallel-task-isolation",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-parallel-task-isolation.product.md",
-      "status": "validated",
+      "status": "released",
       "title": "同一需求多任务并行开发的目录隔离与合并验证",
-      "updated_at": "2026-12-23T11:48:06Z"
+      "updated_at": "2026-12-23T11:50:53Z"
     },
     "REQ-security-scan": {
       "acceptance": {
