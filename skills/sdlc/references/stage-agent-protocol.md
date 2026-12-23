@@ -282,7 +282,9 @@ dispatch brief only after a material change to scope, settled interfaces, the
 current effective solution, execution method, or verification strategy. An
 evidence-backed material recovery change also requires it, even when scope and
 interfaces are unchanged; section 5 still preserves the failure history and attempt
-limits. The main Agent first updates the current effective solution, then sends a
+limits. When changing technical paths or retiring a core dependency mid-delivery,
+apply the [capability check in Plan](../../sdlc-plan/SKILL.md#换技术路线时核对原有能力)
+to the existing Feature before redispatch. The main Agent first updates the current effective solution, then sends a
 complete replacement brief instead of splicing a changed contract into the earlier
 one.
 
@@ -352,7 +354,9 @@ rule below.
 
 主 Agent 在派发实现前、实现者在首次写入前，核对实际 worktree、branch、完整 HEAD 及计划所依据的相关输入。比较规划基线到当前 HEAD 的路径变化，并检查相关暂存、未暂存和未跟踪文件；实际配置与环境前提另按当前事实核对。可用 `git diff --stat <planned-at>..HEAD -- <相关路径>` 定位变化，但它不是完整漂移证明，也不能代替读取实际 diff 与现状。基线不可读或输入归属不明时报告缺口，不认定“无漂移”。
 
-出现相关变化时，对照必要摘录、符号、关键假设、接口和验证策略。变化与本 Task 无关，或属于已接受依赖且不改变当前契约时，记录适用理由后继续，不因任意文件变化自动阻塞。需要改变当前有效方案、范围、接口、执行或验证策略时，先停止受影响工作，由主 Agent 协调当前写者更新唯一方案，再发送完整 `supersedes` brief。不得仅刷新 SHA、扩大 Scope 或替换摘录来掩盖未处理的变化；重规划不清除 §5 的失败历史。
+出现相关变化时，对照必要摘录、符号、关键假设、接口和验证策略。变化与本 Task 无关，或属于已接受依赖且不改变当前契约时，记录适用理由后继续，不因任意文件变化自动阻塞。
+
+需要改变当前有效方案、范围、接口、执行或验证策略时，先停止受影响工作。若替换技术路线或下线核心依赖，先按 Plan [核对原有能力](../../sdlc-plan/SKILL.md#换技术路线时核对原有能力)。主 Agent 协调当前写者更新唯一方案，再发送完整 `supersedes` brief。不得仅刷新 SHA、扩大 Scope 或替换摘录来掩盖未处理的变化。重规划不清除 §5 的失败历史。
 
 以下情况停止依赖该事实的实现并报告：关键现状与计划不符而影响正确性；明确假设被证伪；需要越过写入范围、授权或已定契约；必要验证前提缺失且没有已确认的等效方式。已授权范围内的普通实现选择、局部修正和不改变契约的最小适配可继续，并在结果中说明观察事实、理由、影响及验证。不能静默降低判据、跳过必需检查或以写入 NOTES 取得额外授权。
 
@@ -689,7 +693,9 @@ solution held in its engineering context is the current effective solution
 (当前有效方案). It contains the task boundary, interfaces, dependencies,
 execution and verification strategy, and acceptance strategy. Update it for a
 material design change or when genuinely new causal localization evidence requires
-a different solution, execution method, or verification strategy. Product
+a different solution, execution method, or verification strategy. For a route change
+or retirement of a core dependency, use [Plan's capability check](../../sdlc-plan/SKILL.md#换技术路线时核对原有能力)
+even when updating an existing plan in place. Product
 requirements remain in the Requirement product context. Dispatch records,
 reminders, debug notes, and rerun logs do not belong in the current effective
 solution. A recovery update must change the actual solution, execution method, or
@@ -709,8 +715,9 @@ parallel implementation work only after verifying all of these conditions:
 3. each unit has independent acceptance and verification; and
 4. existing branch/worktree isolation can keep runtime resources separate.
 
-Each implementer runs its own necessary tests. The main Agent performs integration
-acceptance on the integrated revision.
+Each implementer runs its own necessary tests. The main Agent exclusively owns state
+writes and integration, and performs integration acceptance on the integrated revision.
+Plans that explicitly require serial execution and `/sdlc loop` keep their existing semantics.
 
 ### Integration and acceptance
 
@@ -861,7 +868,8 @@ and coverage gaps in existing engineering evidence. A digest is not proof of a
 successful or complete scan. Review consumes applicable evidence rather than
 automatically reissuing a model request.
 
-Timing diagnostics may locate work but never justify cancelling on timeout,
+Without evidence that the process has failed, elapsed time or an absent diff alone
+does not justify cancellation. Timing diagnostics may locate work but never justify cancelling on timeout,
 replacing an active writer, omitting required reports or checks, or claiming a
 speed result that was not measured.
 

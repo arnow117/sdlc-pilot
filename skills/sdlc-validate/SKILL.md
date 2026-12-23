@@ -117,6 +117,7 @@ orchestrated mode 返回 `incomplete` 和空的 `requested_transitions`；standa
    准备检查资源前，若会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型磁盘资产），按唯一的
    [验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理。
 4. 优先在当前候选验证主流程的实际结果，按“验收条件与证据对应”核对必要边界及其他产品条件。执行适用的单元测试、类型检查、构建、端到端检查和项目要求的完整回归。根据[覆盖率规则](../sdlc/references/validate-modes/correctness.md#5-覆盖率阈值)确定覆盖率是否必检。合成或局部真实检查按实际环境和数据记录结果，不外推为 live、部署或真人试用通过。覆盖率命令实际运行了完整相关单元套件时，同一证据可支持两项检查。Build 的通过不能替代独立验证，按阶段协议核对证据适用性和重验范围。
+   按风险核对证据覆盖的候选版本、真实入口、受支持组合和操作顺序。各组件单独通过不能证明组合通过。例如取消 A 后发起 B，在 B 等待时让 A 的结果晚到，核对 B 仍能完成、结果归属正确，下一次合法操作也能执行。按[阶段协议 §5](../sdlc/references/stage-agent-protocol.md#5-evidence-git-and-mandatory-stop)复用适用证据，只补缺少的必要检查。
 5. 按上面的归因规则记录本轮证据到研发上下文。需要真人观察时按“交接内容”一次性集中交接，不拆成多轮零散提问。
 6. 除上述满足条件且没有生效旧 `pass` 的真人等待外，任一必要检查失败、受阻或证据不足，都请求 `record-validation --result fail`；实际执行过时附 `--test-command <command>`，全部未运行时省略该参数并在上下文写明原因。这里的 `fail` 只表示未通过必要验证，不代表已证明代码有错。主 Agent 记录后按归因解决问题。仅需修复临时环境时保留原 Task 状态，补验受影响的检查。已确认需要修改候选实现、仓库内测试或被测配置时，按[Task 状态错误输出与恢复](../sdlc/references/lightweight-runtime.md#task-状态错误输出与恢复)恢复相关 Task，由原实现者修正并验证新版。
 7. 全部必要检查通过，且 `.sdlc-v1/**` 之外的业务代码工作树干净时，在 orchestrated mode 请求；只有独立、

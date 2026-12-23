@@ -60,7 +60,7 @@ Git 保存历史并负责跨 clone 同步。状态变化可以与相关文档或
 默认以 orchestrated mode 执行：
 
 - **主循环**：恢复已选 Feature 先遵循[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)；其他启动由主 Agent 先读取 `next`，随后按唯一的
-  [`stage-agent-protocol.md`](references/stage-agent-protocol.md) 形成完整 brief、串行派发一个子 Agent、验收其证据、
+  [`stage-agent-protocol.md`](references/stage-agent-protocol.md) 形成完整 brief，默认派发一个子 Agent，按协议判断独立实现单元的并行资格，验收其证据、
   执行已有 lifecycle CLI，并重新读取 `next`。方案验收、每次派工或续派前，以及接收结果和继续推进前，主 Agent 必须按
   [派工单位与验收范围](references/stage-agent-protocol.md#dispatch-unit-and-acceptance-scope)履行判断责任。
   执行期间的用户交流、早期产品选择、原授权内连续推进、用户可见进展和最早真实增量

@@ -25,9 +25,9 @@ description: >
 
 1. 读取 `feature-projection --feature-id <feature-id>`。
 2. 读取 `engineering_context_ref` 与 `product_context_ref`。按 [`sdlc-software-delivery` 入口](../sdlc-software-delivery/SKILL.md)选读实现方法，沿用已确认的计划和验证范围，不重走规划。
-3. 核对登记 branch、实际 worktree 根目录、当前显式本地 branch 与完整 HEAD。登记不一致时不自行 checkout 或编辑
-   state；由主 Agent 按 [`lightweight-runtime.md` 的开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)
-   完成同 Feature 写入者交接、迁移审计与受控修正后，用实际 worktree 重新发送完整 brief；混合布局按该节使用既有外部交接证据。
+3. 核对登记 branch、实际 worktree 根目录、当前显式本地 branch 与完整 HEAD。分支用途或身份不明时暂停相应写入，交主 Agent 核实，不自行 checkout 或编辑 state。
+   - 仅当 brief 明确授权[隔离 Task 分支](../sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)时，分别核对 Feature 登记的集成分支与任务的 worktree、分支、已接受的集成基线和写入范围。全部匹配才可执行，保留原 Feature 登记。任务分支不另写进度。
+   - Feature 实际开发位置与登记不一致时，由主 Agent 按[开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)完成同 Feature 写入者交接、迁移审计与受控修正后，用实际 worktree 重新发送完整 brief。混合布局按该节使用既有外部交接证据。
 4. 对当前流程中新规划的非简单 Feature，确认研发上下文已经记录复用评估及决定；若缺失，或实现前发现候选框架、依赖能力与原评估明显不符，返回 `sdlc-plan` 更新设计，不在 build 阶段临时拍板引入框架。
 5. 读取 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)；若本 Task 影响用户可见操作，同步更新唯一 usage 入口及其详细参数/操作链接。
 6. 选择一个依赖已完成的 Task；不要同时修改多个相互覆盖的 Task。首次写入前：
@@ -57,6 +57,7 @@ description: >
    - JSON 解码才检查损坏或过深输入；
    - 文件写入才检查路径别名及原文件/临时文件在写入或替换失败后的保护。
 5. 实现满足当前完成条件的最小改动。优先从真实入口跑通 Plan 选定的主流程及其必要保护，补齐按风险选定的边界和已支持变体。需要安装或独立加载时，尽早用同版候选验证该入口。新增扩展点须有当前需求或已确认的工程约束作为依据。
+   邀请用户排障或试用前，先在现有授权内完成能自主执行的真实入口检查。保留同版首开与刷新或重试的差异，首开失败先定位。按[证据适用性](../sdlc/references/stage-agent-protocol.md#5-evidence-git-and-mandatory-stop)重验候选变化影响的入口。仅提交号变化不自动重验。确需真人判断或额外授权时，说明已验证的范围和需要用户完成的具体操作。稳定增量仍可按第 8 步提前展示。
 6. 按阶段协议[证据适用性](../sdlc/references/stage-agent-protocol.md#5-evidence-git-and-mandatory-stop)运行受影响区域的静态检查和测试，以及项目要求的累计检查；保留有意义的测试先行和回归，不以局部通过替代仍适用的项目要求。
 7. 必要时重构，再运行相同检查；只修改本 Task 范围内的代码，不顺带格式化、重构或清理无关区域，只删除本次改动产生的无用代码。
 8. 若已经有稳定、证据支持且可查看的阶段增量，按[最早真实增量协议](../sdlc/references/stage-agent-protocol.md#earliest-real-increment)
@@ -75,6 +76,8 @@ description: >
 ## 调试
 
 遇到意外失败时，先形成可证伪假设，再做最小实验。不要连续堆叠无依据的修补。若发现产品规则缺口，停止当前 Task，将问题写回产品上下文并交给产品侧确认。
+
+修复后按原触发条件和原入口回归，必要离线自测由原实现者完成。报告已解释的原因、实际检查结果、尚未解释的现象及下一步，不以其他入口或重试结果代替。
 
 命中 Task 特有停止条件时，使用阶段协议已有结果和证据字段返回实际观察、影响及所需决定/证据；不降低完成判据或绕过必要检查。范围内且不改变契约的普通适配可继续，完成输出说明其理由、影响和验证；实质方案变化交主 Agent 协调当前有效方案与完整 `supersedes`。非收敛判定、历史与诊断额度仅按协议 §5，不另以命令失败次数计数。
 

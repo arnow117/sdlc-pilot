@@ -481,6 +481,19 @@
       "title": "按需人工验收与自主推进",
       "updated_at": "2026-11-21T03:29:50Z"
     },
+    "REQ-parallel-task-isolation": {
+      "created_at": "2026-12-17T00:19:03Z",
+      "depends_on": [],
+      "description": "记录同一需求三个任务并行修改、依赖与产物隔离、合并冲突及独立重建场景，后续单独讨论。",
+      "domain": "sdlc-orchestration",
+      "feature_id": null,
+      "id": "REQ-parallel-task-isolation",
+      "priority": "P1",
+      "product_context_ref": ".sdlc-v1/context/REQ-parallel-task-isolation.product.md",
+      "status": "captured",
+      "title": "同一需求多任务并行开发的目录隔离与合并验证",
+      "updated_at": "2026-12-23T06:54:37Z"
+    },
     "REQ-security-scan": {
       "acceptance": {
         "spec_ready": {

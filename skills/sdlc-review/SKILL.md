@@ -38,6 +38,8 @@ Validation/证据位置。
 涉及多客户端或多仓契约时，提供评审所必需且可访问的依赖路径、相关 revision/API 版本和原始源事实；区分观察事实与推断，
 列出缺失上下文及其对结论的限制，不要求扫描所有仓库。中性输入禁止预设正确性结论，但不排除必要的源事实。
 
+只读评审按 [Validate 的同一风险核对依据](../sdlc-validate/SKILL.md#流程)区分已有证明与必要补验，缺口交回 Validate，不强制固定全套清单。证据适用性遵循[阶段协议 §5](../sdlc/references/stage-agent-protocol.md#5-evidence-git-and-mandatory-stop)。
+
 只读评审记录本次相关契约、调用链和正常失败场景的覆盖情况与实质缺口，并引用现有 Validation 结果或缺口；不重建验收条件、
 结果和证据表，也不新增独立评审报告或评分。
 
