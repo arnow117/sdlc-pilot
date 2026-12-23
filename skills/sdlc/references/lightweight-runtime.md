@@ -165,7 +165,9 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
 
 写入在同一个 state 锁内重算 Feature 快照、目标与拟议集合并与 `--expect` 比对；过期或错用的标识一律拒绝，
 提示重新预览，不写 state。同一预览并发提交实际变更时，后到者因快照已变而被拒绝。等价重排不写文件。
-写入结果不明时先只读读回，再决定是否重新预览；不要按旧参数盲目重试。
+若预览之后出现新环或新写者，先报告预览失效，重新预览后再处理当前图。
+明确拒绝或无法创建临时文件时，`state_changed` 为 `false`。结果为 `"unknown"` 时，先用
+`feature-projection` 和 `next` 读回现状，再决定是否重新预览，不要按旧参数盲目重试。
 
 预览与应用遵循同一判据。共同判据包括：Feature 必须处于 `planned`/`in_progress`；目标 Task 必须是 `todo`/`blocked`
 （`done` 先按 `done → todo` 重开，`in_progress` 先交还写权）；依赖项必须存在且未取消；不得成环；

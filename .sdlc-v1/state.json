@@ -501,10 +501,10 @@
           "id": "T01",
           "status": "done",
           "title": "动态调整任务依赖并递归复核下游",
-          "updated_at": "2026-12-23T12:35:31Z"
+          "updated_at": "2026-12-23T12:47:55Z"
         }
       },
-      "updated_at": "2026-12-23T12:35:31Z",
+      "updated_at": "2026-12-23T12:47:55Z",
       "validation": {
         "at": null,
         "command": null,
@@ -704,7 +704,7 @@
       "product_context_ref": ".sdlc-v1/context/REQ-task-dependencies.product.md",
       "status": "in_delivery",
       "title": "动态调整同一 Feature 内的任务依赖",
-      "updated_at": "2026-12-23T12:35:31Z"
+      "updated_at": "2026-12-23T12:47:55Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",

@@ -3671,6 +3671,22 @@ class TaskDependencyRevisionTest(LifecycleFixture):
         )
         self.assertEqual(self.task_statuses()["TASK-B"], "todo")
 
+    def test_join_waits_for_both_branches_to_be_reconfirmed(self) -> None:
+        self.prepare_chain()
+        options = {"repo": self.repo, "feature_id": self.feature_id}
+        for task, deps in (("TASK-Y", ["TASK-A"]), ("TASK-E", ["TASK-B", "TASK-Y"])):
+            lifecycle_state.add_task(**options, task_id=task, title=task, depends_on=deps)
+            self.finish_task(task)
+        result = lifecycle_state.set_task_status(**options, task_id="TASK-A", status="todo")
+        self.assertEqual(result["withdrawn_downstream"], ["TASK-B", "TASK-C", "TASK-E", "TASK-Y"])
+        self.finish_task("TASK-A")
+        self.finish_task("TASK-B")
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "task-dependencies-not-done:.*TASK-Y"):
+            lifecycle_state.set_task_status(**options, task_id="TASK-E", status="in_progress")
+        self.finish_task("TASK-Y")
+        self.finish_task("TASK-E")
+        self.assertEqual(self.task_statuses()["TASK-C"], "todo")
+
     def test_transitive_prerequisite_blocks_start_and_complete(self) -> None:
         self.prepare_chain()
         lifecycle_state.set_task_status(
@@ -3890,7 +3906,13 @@ class TaskDependencyRevisionTest(LifecycleFixture):
             lifecycle_state.record_review(**options, decision="approved")
         self.write_task_statuses({"TASK-A": "done"})
         lifecycle_state.record_review(**options, decision="approved")
+        clean = lifecycle_state.feature_projection(**options)
+        self.assertEqual(clean["dependency_review"]["stale_completed_tasks"], [])
         self.write_task_statuses({"TASK-A": "cancelled"})
+        # Direct Ship reads this projection before invoking any external action.
+        old = lifecycle_state.feature_projection(**options)
+        self.assertEqual(old["feature"]["status"], "reviewed")
+        self.assertEqual(old["dependency_review"]["stale_completed_tasks"], ["TASK-B", "TASK-C"])
         self.assertEqual(lifecycle_state.next_action(self.repo)["stage"], "build")
         before = self.state_bytes()
         with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "feature-has-stale-task-completions"):
@@ -3927,6 +3949,58 @@ class TaskDependencyRevisionTest(LifecycleFixture):
         )
         self.assertEqual(rejected.returncode, 2)
         self.assertIn("task-dependency-preview-expired", rejected.stderr.splitlines()[0])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_stale_preview_takes_precedence_over_a_new_cycle_or_writer(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        options = ("revise-task-dependencies", "--feature-id", self.feature_id, "--task-id")
+        left = (*options, "TASK-B", "--depends-on", "TASK-X")
+        right = (*options, "TASK-X", "--depends-on", "TASK-B")
+        first = json.loads(self.cli(*left, "--dry-run").stdout)
+        second = json.loads(self.cli(*right, "--dry-run").stdout)
+        self.assertEqual(self.cli(*left, "--expect", first["preview_id"], "--reason", "first").returncode, 0)
+        alternate = (*options, "TASK-X", "--depends-on", "TASK-A")
+        third = json.loads(self.cli(*alternate, "--dry-run").stdout)
+        for args, preview in ((right, second), (alternate, third)):
+            if args == alternate:
+                lifecycle_state.set_task_status(
+                    repo=self.repo, feature_id=self.feature_id, task_id="TASK-X", status="in_progress",
+                )
+            before = self.state_bytes()
+            rejected = self.cli(*args, "--expect", preview["preview_id"], "--reason", "second")
+            self.assertEqual(rejected.returncode, 2)
+            self.assertIn("task-dependency-preview-expired", rejected.stderr)
+            self.assertIn("--dry-run", self.details_of(rejected)["hint"])
+            self.assertEqual(self.state_bytes(), before)
+        self.assertIn("task-dependency-cycle", self.cli(*right, "--dry-run").stderr)
+
+    def test_dependency_revision_reports_preflight_and_tempfile_failures(self) -> None:
+        self.prepare_chain()
+        args = ["revise-task-dependencies", "--feature-id", self.feature_id,
+                "--task-id", "TASK-X", "--depends-on", "TASK-A"]
+        preview = json.loads(self.cli(*args, "--dry-run").stdout)
+        args.extend(["--expect", preview["preview_id"], "--reason", "test"])
+        before = self.state_bytes()
+        nested = self.repo / "nested"
+        nested.mkdir()
+        rejected = self.cli("--repo", str(nested), *args)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("ordinary-write-requires-worktree-root", rejected.stderr)
+        details = self.details_of(rejected)
+        self.assertEqual(details["operation"], "revise-task-dependencies")
+        self.assertIs(details["state_changed"], False)
+        self.assertIn("root", details)
+        with (
+            mock.patch.object(lifecycle_state.tempfile, "mkstemp", side_effect=OSError("disk full")),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            self.assertEqual(lifecycle_state.main(["--repo", str(self.repo), *args]), 2)
+        details = json.loads(stderr.getvalue().splitlines()[1].removeprefix("error-details: "))
+        self.assertEqual(details["operation"], "revise-task-dependencies")
+        self.assertIs(details["state_changed"], False)
         self.assertEqual(self.state_bytes(), before)
 
     def test_one_preview_applied_concurrently_changes_state_once(self) -> None:
@@ -4139,6 +4213,7 @@ class TaskDependencyRevisionTest(LifecycleFixture):
         self.assertEqual(lines[0], "lifecycle-state-error: cannot-sync-state-directory")
         details = json.loads(lines[1].removeprefix("error-details: "))
         self.assertEqual(details["operation"], "revise-task-dependencies")
+        self.assertEqual(details["state_changed"], "unknown")
         feature = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)["feature"]
         self.assertEqual(feature["tasks"]["TASK-B"]["depends_on"], ["TASK-X"])
 

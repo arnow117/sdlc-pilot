@@ -1243,7 +1243,10 @@ def _write_replacement(
     checked = _validate_state(state)
     if _state_identity(path) != expected_identity:
         raise LifecycleStateError("state-changed-before-write")
-    descriptor, temporary_name = tempfile.mkstemp(prefix=".state-", suffix=".json", dir=path.parent)
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(prefix=".state-", suffix=".json", dir=path.parent)
+    except OSError as exc:
+        raise LifecycleStateError("cannot-create-state-temporary-file") from exc
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(checked, handle, ensure_ascii=False, indent=2, sort_keys=True)
@@ -2174,7 +2177,7 @@ def revise_task_dependencies(
             effect="参数检查未通过，未写入状态。",
         ) from exc
 
-    def evaluate(state: Mapping[str, object]) -> tuple[dict[str, object], dict[str, object]]:
+    def evaluate(state: Mapping[str, object]) -> tuple[dict[str, object], dict[str, object], str]:
         features = state["features"]
         assert isinstance(features, dict)
         feature = features.get(feature_id)
@@ -2183,6 +2186,16 @@ def revise_task_dependencies(
                 f"feature-not-found:{feature_id}", feature_id=feature_id, task_id=task_id,
                 message="目标 Feature 不存在。",
                 hint="先用 discover 或 feature-projection 核对完整 Feature ID。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+            )
+        # Check the preview before giving advice about a graph or writer
+        # the caller has not seen. Apply evaluates under the state lock.
+        preview_id = _dependency_revision_token(feature, task_id, proposed)
+        if not dry_run and preview_id != expect:
+            raise _dependency_revision_rejection(
+                "task-dependency-preview-expired", feature_id=feature_id, task_id=task_id,
+                message="预览标识已过期，或与本次请求的目标和依赖集合不匹配。",
+                hint="重新运行 --dry-run 预览，并用新的 --expect 标识再次应用。",
                 effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
             )
         if feature["status"] not in {"planned", "in_progress"}:
@@ -2281,33 +2294,13 @@ def revise_task_dependencies(
                 effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
                 impact=impact, in_flight_downstream=list(impact["in_flight"]),
             )
-        return feature, impact
+        return feature, impact, preview_id
 
-    if dry_run:
-        state = load(repo)
-        feature, impact = evaluate(state)
-        preview_id = _dependency_revision_token(feature, task_id, proposed)
-        return {
-            "operation": "revise-task-dependencies",
-            "dry_run": True,
-            "feature_id": feature_id,
-            "task_id": task_id,
-            "preview_id": preview_id,
-            "impact": impact,
-            "state_changed": False,
-        }
+    write_requested = False
 
     def operation(state: dict[str, object], timestamp: str) -> dict[str, object]:
-        feature, impact = evaluate(state)
-        preview_id = _dependency_revision_token(feature, task_id, proposed)
-        if preview_id != expect:
-            raise _dependency_revision_rejection(
-                "task-dependency-preview-expired", feature_id=feature_id, task_id=task_id,
-                message="预览标识已过期，或与本次请求的目标和依赖集合不匹配。",
-                hint="重新运行 --dry-run 预览，并用新的 --expect 标识再次应用。",
-                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
-                impact=impact, expected_preview_id=expect, current_preview_id=preview_id,
-            )
+        nonlocal write_requested
+        feature, impact, preview_id = evaluate(state)
         tasks = feature["tasks"]
         assert isinstance(tasks, dict)
         task = tasks[task_id]
@@ -2329,6 +2322,7 @@ def revise_task_dependencies(
             tasks[item]["status"] = "todo"
             tasks[item]["updated_at"] = timestamp
             withdrawn.append(item)
+        write_requested = True
         task["depends_on"] = list(proposed)
         task["updated_at"] = timestamp
         if withdrawn:
@@ -2351,7 +2345,34 @@ def revise_task_dependencies(
             "task": deepcopy(task),
         }
 
-    return _mutate(repo, operation, at=at)
+    try:
+        if dry_run:
+            _, impact, preview_id = evaluate(load(repo))
+            return {
+                "operation": "revise-task-dependencies",
+                "dry_run": True,
+                "feature_id": feature_id,
+                "task_id": task_id,
+                "preview_id": preview_id,
+                "impact": impact,
+                "state_changed": False,
+            }
+        return _mutate(repo, operation, at=at)
+    except (LifecycleStateError, OSError) as exc:
+        code = str(exc) if isinstance(exc, LifecycleStateError) else "state-io-error"
+        details = exc.details if isinstance(exc, LifecycleStateError) else None
+        if details and details.get("operation") == "revise-task-dependencies":
+            raise
+        if write_requested and code != "cannot-create-state-temporary-file":
+            recovery = _unknown_dependency_revision_details(feature_id=feature_id, task_id=task_id)
+            raise LifecycleStateError(code, details={**(details or {}), **recovery}) from exc
+        rejection = _dependency_revision_rejection(
+            code, feature_id=feature_id, task_id=task_id,
+            message="未能读取或准备更新 Task 依赖。",
+            hint="核对工作树、状态文件和写入条件后重新预览。",
+            effect="未写入状态。",
+        )
+        raise LifecycleStateError(code, details={**rejection.details, **(details or {})}) from exc
 
 
 def _require_completed_tasks(feature: Mapping[str, object]) -> None:
@@ -3555,12 +3576,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 feature_id=args.feature_id,
                 task_id=args.task_id,
                 requested_status=args.status,
-            )
-            _emit_error_details(details)
-        elif args.command == "revise-task-dependencies":
-            details = exc.details or _unknown_dependency_revision_details(
-                feature_id=args.feature_id,
-                task_id=args.task_id,
             )
             _emit_error_details(details)
         elif exc.details:
