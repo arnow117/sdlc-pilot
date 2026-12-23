@@ -875,6 +875,19 @@ rules; it records non-passage and does not advance the stage. If the CLI rejects
 that record because its preconditions are not met, stop dispatch for that Feature;
 do not use an earlier passing validation to continue review or ship.
 
+`revise-task-dependencies` is a controlled dependency revision, not an ordinary
+stage transition. The main Agent runs its read-only `--dry-run` preview first,
+checks the returned impact list, and then applies it with the preview identifier
+and a non-empty reason. A preview that expired is re-previewed, not forced. The
+operation never crosses Feature boundaries, never restores a cancelled Task and
+never edits engineering context; the reason, review basis and handover evidence
+stay in the Feature engineering context under the existing prose write conditions.
+When a downstream Task still holds write right, the affected work is paused and
+that writer hands it back first; old results from a superseded baseline are not
+accepted, and a dependency that encodes an unresolved interface problem is kept
+rather than deleted to bypass it. Usage and error codes are defined only in
+[lightweight-runtime.md](lightweight-runtime.md#调整任务依赖与下游复核).
+
 Nonconvergence triggers, bounded diagnosis, evidence requirements, recovery, and
 reporting are defined only in [section 5](#5-evidence-git-and-mandatory-stop). The
 main Agent follows that procedure before further execution; it does not resend the

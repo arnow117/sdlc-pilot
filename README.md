@@ -84,6 +84,20 @@ python3 scripts/lifecycle_state.py --repo /path/to/project next
 
 `status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
 
+同一交付项里调整任务先后时，先预览影响再应用：
+
+```bash
+python3 scripts/lifecycle_state.py --repo /path/to/project revise-task-dependencies \
+  --feature-id FEAT-example --task-id TASK-b --depends-on TASK-a --dry-run
+# 核对影响范围，将 PREVIEW_ID 换成上一步返回的 preview_id
+python3 scripts/lifecycle_state.py --repo /path/to/project revise-task-dependencies \
+  --feature-id FEAT-example --task-id TASK-b --depends-on TASK-a \
+  --expect PREVIEW_ID --reason "先确认接口再接入"
+```
+
+`--depends-on` 是完整替换的目标集合，`--dry-run` 只读并给出预览标识；应用时带上该标识和变更理由。
+上游任务重开后，受影响的下游会退回待复核，需要重新确认才能继续。[调整任务依赖与下游复核](skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)
+
 在一个 Git 仓库中查找多个组件的进度，从所选工作树根执行：
 
 ```bash

@@ -13,7 +13,7 @@ git diff --check
 
 前者检查结构、引用和协议文本，并运行下列 Python 测试：
 
-- [lifecycle](../scripts/test_lifecycle_state.py)：状态转换、Git 版本、恢复及多 clone；
+- [lifecycle](../scripts/test_lifecycle_state.py)：状态转换、Git 版本、恢复及多 clone；含任务依赖调整的预览、条件写入、并发与下游复核；
 - [backlog](../scripts/test_backlog.py)：只读投影、看板和 HTML 转义；
 - [隔离与集成示例](../scripts/test_worktree_isolation.py) 使用临时真实 Git 仓库检查工作树、冲突及合成依赖。它不证明 Agent 或宿主自动遵守协作规则。
 - [共享场景](../scripts/test_scenarios.py)：六个初始仓库、参考操作及正确和错误结果断言；按需人工验收、批准型重记与发布登记的可观察行为断言；
@@ -79,6 +79,7 @@ node --test skills/sdlc-prototype/assets/review-console/*.test.cjs
 | [安全扫描](../skills/sdlc/references/validate-modes/security-scan.md) | [SCN-security-scan](../.sdlc-v1/context/REQ-security-scan.product.md) |
 | [首次设计或迭代原型](../skills/sdlc-prototype/SKILL.md) | [SCN-sdlc-prototype](../.sdlc-v1/context/REQ-bundled-prototype.product.md) |
 | [修正分支登记](../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移) | [SCN-branch-registration](../.sdlc-v1/context/REQ-branch-registration.product.md) |
+| [调整任务依赖](../skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核) | [SC-001、SC-002](../.sdlc-v1/context/REQ-task-dependencies.product.md) |
 | 建立、引用或修订项目架构规范 | [SCN-project-architecture](../skills/sdlc/references/lifecycles/software-delivery.md#项目级架构约束) |
 | 比较技能和上下文对结果的影响 | [SCN-vibe-test](vibe-tests.md#acceptance-coverage) |
 

@@ -105,6 +105,12 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> set-task-stat
 
 Task 可带 `--depends-on <TASK-id>`。依赖未完成时不能开始下游 Task。
 
+前置关系是传递的：Task 只有在**整条路径**上的前置 Task 全部 `done` 时才能进入 `in_progress` 或 `done`。
+旧图中，即使中间节点已完成，只要上游仍未完成，下游就不得启动或完成。
+`feature-projection` 和 `product-projection` 的 `dependency_review` 列出这类不一致：
+`stale_completed_tasks` 是已完成但前置未全部完成的下游，`unmet_prerequisites` 是每个未完成 Task 的未满足前置。
+`next` 遇到这种图回到 `build`（`stale-task-completion-requires-review`），不会直接进入 validate。
+
 ### Task 状态错误输出与恢复
 
 `set-task-status` 的 `LifecycleStateError` 继续在 stderr 首行输出既有错误码，格式为
@@ -113,7 +119,8 @@ Task 可带 `--depends-on <TASK-id>`。依赖未完成时不能开始下游 Task
 
 JSON 始终包含 `message`、`hint`、`effect`、`operation`、`feature_id`、`task_id`、`current_status`、
 `requested_status`、`allowed_next` 与 `state_changed`。可选的 `feature_status` 和 `unmet_dependencies` 分别说明
-Feature 已关闭和未完成的前置 Task。Python API 继续以原错误码作为 `str(exc)`，详情仅是附加信息。
+Feature 已关闭和未完成的前置 Task；`unmet_dependencies` 覆盖直接和传递前置。可选的 `in_flight_downstream` 列出
+仍有执行者写权的下游 Task。Python API 继续以原错误码作为 `str(exc)`，详情仅是附加信息。
 
 - `state_changed: false` 只表示明确的写入前拒绝：非法 Task 转换、未完成依赖或关闭的 Feature。`allowed_next` 是当前
   Feature 状态和依赖约束下可行的下一状态，按字母顺序排列，不包含幂等的当前状态；未完成依赖会排除 `in_progress` 和
@@ -123,9 +130,64 @@ Feature 已关闭和未完成的前置 Task。Python API 继续以原错误码�
   不要根据退出码或错误码名称推断 state 未变化，也不要按旧参数盲目重试。
 
 Task 从 `done` 重新开始必须先走合法的 `done → todo → in_progress`。`done → todo` 会清除该 Feature 的
-validation、review 和 release 记录，之后需要重新完成交付检查。review 返回 `changes_requested` 时，`next` 会进入
+validation、review 和 release 记录，之后需要重新完成交付检查。重开同时把**受影响的已完成下游**原子退回 `todo`：
+它们原本基于旧上游的完成证据，必须重新确认后才能再次完成，收到的 `withdrawn_downstream` 列出被退回的 Task。
+`in_progress → todo`（交还写权）同样退回已完成下游。下游仍有执行者写权时，重开被拒绝并列出
+`in_flight_downstream`：先让该执行者交还写权，不得用取消代替交还。
+上游重新完成不会自动恢复旧下游的信任：下游仍停在 `todo`，须由责任人重新确认。
+review 返回 `changes_requested` 时，`next` 会进入
 build，但不应自动重开 Task；只有确认需要实现修复时才按上述转换重开相关 Task。validation 为 `fail` 而所有有效
 Task 仍为 `done` 时，`next` 仍是 validate，用于补充证据或解决环境问题；`ENV_BLOCKED` 不自动要求重做实现。
+
+### 调整任务依赖与下游复核
+
+同一 Feature 内调整 Task 的先后关系时，先预览影响，再带预览标识应用。依赖集合只能引用本 Feature 内
+已存在、未取消的其他 Task；自依赖、重复、环和跨 Feature 引用都被拒绝。取消的 Task 不能恢复，也不能充当前置。
+
+```bash
+python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
+  revise-task-dependencies --feature-id <FEAT-id> --task-id <TASK-id> \
+  --depends-on <TASK-id-a,TASK-id-b> --dry-run
+```
+
+`--depends-on` 始终是**完整替换**的目标集合，不是增量；显式传空值 `--depends-on ""` 清空依赖，不得省略该参数。
+`--dry-run` 只读：不写 state、不写正文、不改锁，输出原依赖、新依赖和影响清单，并给出 `preview_id`。
+影响清单包含直接下游 `direct_downstream`、间接下游 `indirect_downstream`、在途下游 `in_flight`、
+需重新确认的已完成下游 `needs_reconfirmation`、不受影响的 `unaffected_tasks` 和可执行步骤 `steps`。
+
+应用时去掉 `--dry-run`，带上预览标识和非空理由：
+
+```bash
+python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
+  revise-task-dependencies --feature-id <FEAT-id> --task-id <TASK-id> \
+  --depends-on <TASK-id-a,TASK-id-b> --expect <preview_id> --reason <变更理由>
+```
+
+写入在同一个 state 锁内重算 Feature 快照、目标与拟议集合并与 `--expect` 比对；过期或错用的标识一律拒绝，
+提示重新预览，不写 state。同一预览并发提交实际变更时，后到者因快照已变而被拒绝。等价重排不写文件。
+写入结果不明时先只读读回，再决定是否重新预览；不要按旧参数盲目重试。
+
+预览与应用遵循同一判据。共同判据包括：Feature 必须处于 `planned`/`in_progress`；目标 Task 必须是 `todo`/`blocked`
+（`done` 先按 `done → todo` 重开，`in_progress` 先交还写权）；依赖项必须存在且未取消；不得成环；
+下游不能有执行者写权。依赖实际改变时，受影响的已完成下游原子退回 `todo` 待复核；依赖集合与当前一致时
+（等价重排）不改变任何 Task 状态，也不使已有成果或交付检查失效。
+
+拒绝时退出码为 `2`，stderr 首行是 `lifecycle-state-error: <code>`，随后一行 `error-details: <JSON>`
+含 `message`、`hint`、`effect`、`operation`、`feature_id`、`task_id` 和 `state_changed`。已算出影响范围时还包含 `impact`。
+常见错误码：`task-dependency-revision-requires-dependency-set`（缺 `--depends-on`）、
+`task-dependency-revision-requires-expect`（缺 `--expect`）、`task-dependency-revision-requires-reason`（缺 `--reason`）、
+`task-dependency-revision-requires-reopen`（目标已完成）、`task-dependency-revision-requires-handover`（目标在途）、
+`task-dependency-revision-has-in-flight-downstream`（下游在途）、`unknown-task-dependency`、
+`cancelled-task-dependency`、`duplicate-task-depends-on`、`invalid-task-depends-on`、
+`task-dependency-cycle`、`task-dependency-preview-expired`。
+
+命令只改 state 中的依赖集合与受影响 Task 的状态。变更理由、复核依据、交接和核心问题处置写入 Feature 工程上下文，
+由主 Agent 按现有正文写入条件负责；CLI 的状态检查不能代替现场判断。删除依赖会跳过尚未解决的接口问题时，
+保留该依赖并继续攻关，不靠改边绕开。
+
+被退回 `todo` 的下游不是从零重做：原验证仍覆盖当前输入和验收条件时，确认依据后沿用成果，重新走
+`todo → in_progress → done` 即可；上游改了它依赖的接口时旧证据不再适用，才重开并补做验证。证据不足时保持待核，
+不默认通过。旧基线的迟到结果不接收，保留现场由当前写者核对后决定。
 
 ### 5.1 开发分支登记迁移
 
@@ -194,6 +256,8 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
 
 - 验证前，`state.json`、产品上下文和研发上下文必须已经纳入 Git，且 state 没有合并冲突。
 - 通过验证前，全部有效 Task 必须完成。
+- 通过验证前，已完成的 Task 的整条前置路径必须全部完成；前置被取消的旧图同样不通过
+  （`feature-has-stale-task-completions`）。取消不能让仍依赖该节点的任务绕过检查。
 - 验证保存当前 Git commit 作为实现版本；业务代码工作树必须干净。
 - 验证后可以提交 `.sdlc-v1/**` 来交接状态、上下文和证据；这种提交不使验证失效。
 - 评审和发布要求 validation commit 到当前 HEAD 在 `.sdlc-v1/**` 之外没有代码差异。
@@ -214,6 +278,7 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
 | `record-review --decision changes_requested` | `review` | `validation`（即使因追加记录而 `stale`）、`plan`、`spec_ready` |
 | `record-review --decision approved` | 无 | 全部，并新增 `review` |
 | Task `done → todo` 重开 | `validation`、`review` | `plan`、`spec_ready` |
+| `revise-task-dependencies` 退回已完成下游 | `validation`、`review` | `plan`、`spec_ready` |
 
 因此拒绝路径可以先于通过型重记执行：写评审记录使 `validation` 指纹 `stale` 时，
 `record-review --decision changes_requested` 仍可成功，它不清掉 `validation.result=pass`，
@@ -233,6 +298,10 @@ python3 <sdlc-pilot-root>/scripts/lifecycle_state.py --repo <repo> \
 
 `next` 依次查找活动 Feature、未关联 Feature 的 ready Requirement、未关联 Feature 的 captured Requirement，只考虑第一个非空集合。该集合只有一项时直接返回其下一阶段；有多项时返回 `needs_selection`，并按需求优先级、需求 ID 和适用的 Feature ID 排列候选。比如，一个活动 Feature 与几条 ready 需求并存时，继续该 Feature。
 恢复加载顺序遵循[阶段协议 §6](stage-agent-protocol.md#6-context-and-checkpoints)；上述查询仍可用于普通只读定位。
+
+`feature-projection` 和 `product-projection` 除 `feature`/`requirement` 外还返回只读的 `dependency_review`：
+`stale_completed_tasks` 是已完成但传递前置未全部完成的 Task，`unmet_prerequisites` 是每个未完成 Task 尚未满足的前置。
+它是当前可见事实的投影，不是新的进度源，也不写 state。
 
 ### 7.1 验收内容指纹核对
 

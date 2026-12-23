@@ -30,10 +30,11 @@ description: >
    - 确实要移动整个 Feature 的开发位置时，由主 Agent 按[开发分支登记迁移](../sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)完成同 Feature 写入者交接、迁移审计与受控修正后，用实际 worktree 重新发送完整 brief。混合布局按该节使用既有外部交接证据。
 4. 对当前流程中新规划的非简单 Feature，确认研发上下文已经记录复用评估及决定；若缺失，或实现前发现候选框架、依赖能力与原评估明显不符，返回 `sdlc-plan` 更新设计，不在 build 阶段临时拍板引入框架。
 5. 读取 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)；若本 Task 影响用户可见操作，同步更新唯一 usage 入口及其详细参数/操作链接。
-6. 选择一个依赖已完成的 Task；不要同时修改多个相互覆盖的 Task。首次写入前：
+6. 选择一个依赖已完成的 Task；前置关系是传递的，整条路径上的前置 Task 全部 `done` 才能开始。不要同时修改多个相互覆盖的 Task。首次写入前：
    - 按[规划基线与 STOP conditions](../sdlc/references/stage-agent-protocol.md#规划基线与-stop-conditions)复核本 Task 的规划基线、实际输入与依赖交付结果。
    - 按 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)核对本 Task 适用条目及确认来源；发现偏离、缺口或候选约束时报告主 Agent，不在 Build 内定稿长期正文。
    - 主 Agent 的派工前检查不替代此时的核对；普通已接受依赖变化按协议判断适用性，不自行更新 SHA、扩大范围或把差异视为已获授权的重规划。
+   - 上游被重开后，本 Task 及其下游会退回 `todo` 待复核。仍有效的成果可以按当前证据重新确认后沿用，不默认作废也不默认信任旧证据；需要改依赖时按[调整任务依赖与下游复核](../sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)由主 Agent 预览并应用。
 7. 根据 `.sdlc-v1/project.md` 和 Git diff 加载相关角色卡与语言参考。
    准备检查资源前，若会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型磁盘资产），按唯一的
    [验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理。
@@ -90,3 +91,6 @@ description: >
 ## 完成输出
 
 返回已完成 Task、变更摘要、测试结果、尚未完成或被阻塞的 Task。按 [§6 实现](../sdlc/references/lifecycles/software-delivery.md#6-实现tdd)处理局部修正，用一句话交代具体检查和结果，不能运行就写明未运行和可直接核对的预期。涉及选型时简述重评信号，暂停时说清恢复条件。若存在可查看的真实增量，附上上述入口和证据事实。全部 Task 为 `done` 后进入 `sdlc-validate`。
+
+上游重开或依赖调整后被退回 `todo` 的 Task，在主 Agent 重新确认前不算完成；交付前核对 `feature-projection`
+的 `dependency_review` 没有遗留的不一致。

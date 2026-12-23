@@ -112,6 +112,11 @@ Task:    todo ↔ in_progress → done
 - `migrate-feature-branch` 在实际开发 worktree 已变化时受控修正未关闭 Feature 的 branch 登记；完整身份、审计、
   写入与恢复约束以 [`lightweight-runtime.md`](../../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移) 为准。
 - `add-task` / `set-task-status` 维护实现任务与依赖；
+- Task 前置关系是传递的：只有整条路径上的前置 Task 全部 `done`，下游 Task 才能开始或完成。
+  上游重开（`done → todo`）会把受影响的已完成下游原子退回 `todo` 待复核；在途下游须先交还写权，不隐式取消。
+- `revise-task-dependencies` 在同一 Feature 内替换一个 Task 的依赖集合：只读预览给出影响清单和预览标识，
+  应用时在写锁内重算并比对标识；过期或错用的标识被拒绝。用法见
+  [调整任务依赖与下游复核](../../skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)；
 - SDD/TDD 的正文和测试仍在普通项目文件中；
 - `record-validation`、`record-review`、`record-release` 只记录最小结果；
   `released` 表示声明发布目标及其约定 smoke、观测完成，不等于合入主分支。
@@ -195,6 +200,8 @@ state 是普通 JSON。如果两条分支修改不同记录但产生文本冲突
 - JSON schema 和 ID/status 取值必须合法；
 - state schema 固定为 `sdlc-lightweight-state-v1` / `state_version=3`；
 - Requirement/Task 依赖必须存在并满足顺序；
+- Task 依赖图必须无环、不得自依赖、不得跨 Feature，也不得引用已取消的 Task；
+- 依赖实际改变或上游重开时，受影响的已完成下游退回 `todo` 待复核；等价重排不使成果或交付检查失效；
 - Feature 必须来自 ready Requirement；
 - 产品/工程 context ref 必须位于 `.sdlc-v1/context/*.md` 且目标文件真实存在；
 - validation 通过前 Task 必须完成；

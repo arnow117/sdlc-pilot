@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Mapping
 import subprocess
 import sys
 import tempfile
@@ -3530,6 +3531,616 @@ class AcceptanceFingerprintTest(LifecycleFixture):
         loaded = lifecycle_state.load(self.repo)
         self.assertEqual(loaded["requirements"]["REQ-postreplace"]["status"], "ready")
         self.assertIn("spec_ready", loaded["requirements"]["REQ-postreplace"]["acceptance"])
+
+
+class TaskDependencyRevisionTest(LifecycleFixture):
+    """Contract tests for task dependency revision and downstream re-review."""
+
+    requirement_id = "REQ-dependencies"
+    feature_id = "FEAT-dependencies"
+
+    def prepare_chain(self) -> None:
+        """Build A -> B -> C plus an independent D, all finished."""
+        self.initialize_state()
+        self.capture(self.requirement_id)
+        lifecycle_state.mark_requirement_ready(repo=self.repo, requirement_id=self.requirement_id)
+        self.start(self.requirement_id, self.feature_id)
+        for task_id in ("TASK-A", "TASK-X"):
+            lifecycle_state.add_task(
+                repo=self.repo, feature_id=self.feature_id, task_id=task_id, title=f"Task {task_id}",
+            )
+        lifecycle_state.add_task(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", title="Task TASK-B",
+            depends_on=["TASK-A"],
+        )
+        lifecycle_state.add_task(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-C", title="Task TASK-C",
+            depends_on=["TASK-B"],
+        )
+        lifecycle_state.add_task(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-D", title="Task TASK-D",
+        )
+        for task_id in ("TASK-A", "TASK-B", "TASK-C", "TASK-D"):
+            self.finish_task(task_id)
+
+    def finish_task(self, task_id: str) -> None:
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id=task_id, status="in_progress",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id=task_id, status="done",
+        )
+
+    def task_statuses(self) -> dict[str, str]:
+        feature = lifecycle_state.feature_projection(
+            repo=self.repo, feature_id=self.feature_id,
+        )["feature"]
+        return {task_id: str(task["status"]) for task_id, task in feature["tasks"].items()}
+
+    def write_task_statuses(self, statuses: Mapping[str, str]) -> None:
+        """Write a status set directly, to reproduce graphs older tools could leave."""
+        state = lifecycle_state.load(self.repo)
+        tasks = state["features"][self.feature_id]["tasks"]
+        for task_id, status in statuses.items():
+            tasks[task_id]["status"] = status
+        lifecycle_state.state_path(self.repo).write_text(
+            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+
+    def cli(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(HERE / "lifecycle_state.py"), "--repo", str(self.repo), *arguments],
+            capture_output=True, text=True,
+        )
+
+    def details_of(self, result: subprocess.CompletedProcess[str]) -> dict[str, object]:
+        lines = result.stderr.splitlines()
+        self.assertTrue(lines[0].startswith("lifecycle-state-error: "), result.stderr)
+        return json.loads(lines[1].removeprefix("error-details: "))
+
+    def test_reopening_upstream_withdraws_finished_downstream_and_blocks_start(self) -> None:
+        self.prepare_chain()
+        reopened = lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="todo",
+        )
+        self.assertEqual(reopened["withdrawn_downstream"], ["TASK-B", "TASK-C"])
+        self.assertEqual(
+            self.task_statuses(),
+            {"TASK-A": "todo", "TASK-B": "todo", "TASK-C": "todo", "TASK-D": "done", "TASK-X": "todo"},
+        )
+
+        blocked = self.cli(
+            "set-task-status", "--feature-id", self.feature_id, "--task-id", "TASK-C", "--status", "in_progress",
+        )
+        details = self.details_of(blocked)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertEqual(details["unmet_dependencies"], ["TASK-A", "TASK-B"])
+        self.assertFalse(details["state_changed"])
+
+    def test_recompleted_upstream_does_not_restore_old_downstream_trust(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="todo",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="in_progress",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="done",
+        )
+        self.assertEqual(self.task_statuses()["TASK-B"], "todo")
+
+        blocked = self.cli(
+            "set-task-status", "--feature-id", self.feature_id, "--task-id", "TASK-C", "--status", "in_progress",
+        )
+        details = self.details_of(blocked)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertEqual(details["unmet_dependencies"], ["TASK-B"])
+
+    def test_independent_branch_survives_upstream_reopen(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="todo",
+        )
+        self.assertEqual(self.task_statuses()["TASK-D"], "done")
+        self.assertEqual(self.task_statuses()["TASK-X"], "todo")
+
+    def test_reopen_requires_in_flight_downstream_to_hand_back_write_right(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-C", status="todo",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-C", status="in_progress",
+        )
+        before = self.state_bytes()
+        rejected = self.cli(
+            "set-task-status", "--feature-id", self.feature_id, "--task-id", "TASK-A", "--status", "todo",
+        )
+        details = self.details_of(rejected)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertEqual(details["in_flight_downstream"], ["TASK-C"])
+        self.assertEqual(self.state_bytes(), before)
+        self.assertEqual(self.task_statuses()["TASK-C"], "in_progress")
+
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-C", status="todo",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="todo",
+        )
+        self.assertEqual(self.task_statuses()["TASK-B"], "todo")
+
+    def test_transitive_prerequisite_blocks_start_and_complete(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="todo",
+        )
+        blocked = self.cli(
+            "set-task-status", "--feature-id", self.feature_id, "--task-id", "TASK-C", "--status", "in_progress",
+        )
+        details = self.details_of(blocked)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertEqual(details["unmet_dependencies"], ["TASK-A", "TASK-B"])
+        self.assertEqual(details["allowed_next"], ["blocked", "cancelled"])
+        self.assertEqual(self.task_statuses()["TASK-C"], "todo")
+
+    def test_stale_completion_from_old_graph_is_visible_and_repaired(self) -> None:
+        self.prepare_chain()
+        self.write_task_statuses({"TASK-A": "todo", "TASK-B": "done", "TASK-C": "done"})
+
+        projection = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)
+        self.assertEqual(projection["dependency_review"]["stale_completed_tasks"], ["TASK-B", "TASK-C"])
+        self.assertEqual(projection["dependency_review"]["unmet_prerequisites"], {})
+        self.assertEqual(lifecycle_state.next_action(self.repo)["reason"], "stale-task-completion-requires-review")
+
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="in_progress",
+        )
+        repaired = lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-A", status="done",
+        )
+        self.assertEqual(repaired["withdrawn_downstream"], ["TASK-B", "TASK-C"])
+        self.assertEqual(self.task_statuses()["TASK-B"], "todo")
+        self.assertEqual(self.task_statuses()["TASK-C"], "todo")
+
+    def test_cancelled_task_cannot_serve_as_prerequisite_or_be_restored(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-X", status="cancelled",
+        )
+        blocked = self.cli(
+            "set-task-status", "--feature-id", self.feature_id, "--task-id", "TASK-X", "--status", "todo",
+        )
+        self.assertEqual(blocked.returncode, 2)
+        self.assertEqual(self.details_of(blocked)["allowed_next"], [])
+
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("cancelled-task-dependency", rejected.stderr.splitlines()[0])
+
+    def test_preview_reports_impact_without_changing_state(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        before = self.state_bytes()
+        preview = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        payload = json.loads(preview.stdout)
+        self.assertTrue(payload["dry_run"])
+        self.assertFalse(payload["state_changed"])
+        self.assertEqual(payload["impact"]["current_depends_on"], ["TASK-A"])
+        self.assertEqual(payload["impact"]["proposed_depends_on"], ["TASK-X"])
+        self.assertEqual(payload["impact"]["direct_downstream"], ["TASK-C"])
+        self.assertEqual(payload["impact"]["indirect_downstream"], [])
+        self.assertEqual(payload["impact"]["in_flight"], [])
+        self.assertTrue(payload["impact"]["steps"])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_apply_replaces_the_whole_dependency_set(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        applied = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--expect", preview["preview_id"], "--reason", "swap prerequisite",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        receipt = json.loads(applied.stdout)
+        self.assertEqual(receipt["reason"], "swap prerequisite")
+        self.assertTrue(receipt["state_changed"])
+        feature = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)["feature"]
+        self.assertEqual(feature["tasks"]["TASK-B"]["depends_on"], ["TASK-X"])
+
+    def test_explicit_empty_dependency_set_clears_dependencies(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "", "--dry-run",
+        ).stdout)
+        self.assertEqual(preview["impact"]["proposed_depends_on"], [])
+        self.assertFalse(preview["impact"]["equivalent"])
+        applied = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "", "--expect", preview["preview_id"], "--reason", "clear prerequisites",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        feature = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)["feature"]
+        self.assertEqual(feature["tasks"]["TASK-B"]["depends_on"], [])
+        self.assertEqual(feature["tasks"]["TASK-C"]["depends_on"], ["TASK-B"])
+
+    def test_equivalent_dependency_set_keeps_finished_downstream_valid(self) -> None:
+        self.prepare_chain()
+        self.write_task_statuses({"TASK-B": "todo"})
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-A", "--dry-run",
+        ).stdout)
+        self.assertTrue(preview["impact"]["equivalent"])
+        before = self.state_bytes()
+        applied = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-A", "--expect", preview["preview_id"], "--reason", "keep the same set",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        receipt = json.loads(applied.stdout)
+        self.assertTrue(receipt["equivalent"])
+        self.assertEqual(receipt["withdrawn_downstream"], [])
+        self.assertEqual(self.state_bytes(), before)
+        self.assertEqual(self.task_statuses()["TASK-C"], "done")
+
+    def test_equivalent_reorder_does_not_invalidate_finished_downstream(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.add_task(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-E", title="Task TASK-E",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-E", status="todo",
+        )
+        state = lifecycle_state.load(self.repo)
+        tasks = state["features"][self.feature_id]["tasks"]
+        tasks["TASK-E"]["depends_on"] = ["TASK-A", "TASK-X"]
+        lifecycle_state.state_path(self.repo).write_text(
+            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-E",
+            "--depends-on", "TASK-X,TASK-A", "--dry-run",
+        ).stdout)
+        self.assertTrue(preview["impact"]["equivalent"])
+        before = lifecycle_state.state_path(self.repo).stat().st_ino
+        applied = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-E",
+            "--depends-on", "TASK-X,TASK-A", "--expect", preview["preview_id"], "--reason", "reorder only",
+        )
+        self.assertEqual(lifecycle_state.state_path(self.repo).stat().st_ino, before)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(json.loads(applied.stdout)["withdrawn_downstream"], [])
+
+    def test_changed_dependency_set_withdraws_finished_downstream(self) -> None:
+        self.prepare_chain()
+        self.write_task_statuses({"TASK-B": "todo"})
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        self.assertEqual(preview["impact"]["needs_reconfirmation"], ["TASK-C"])
+        applied = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--expect", preview["preview_id"], "--reason", "new prerequisite",
+        )
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertEqual(json.loads(applied.stdout)["withdrawn_downstream"], ["TASK-C"])
+        self.assertEqual(self.task_statuses()["TASK-C"], "todo")
+        self.assertEqual(self.task_statuses()["TASK-D"], "done")
+
+    def test_preview_covers_changes_outside_the_task_graph(self) -> None:
+        self.prepare_chain()
+        args = ("revise-task-dependencies", "--feature-id", self.feature_id,
+                "--task-id", "TASK-X", "--depends-on", "TASK-A")
+        preview = json.loads(self.cli(*args, "--dry-run").stdout)
+        state = lifecycle_state.load(self.repo)
+        state["features"][self.feature_id]["branch"] = "feature/new-location"
+        lifecycle_state.state_path(self.repo).write_text(json.dumps(state), encoding="utf-8")
+        before = self.state_bytes()
+        rejected = self.cli(*args, "--expect", preview["preview_id"], "--reason", "old location")
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("task-dependency-preview-expired", rejected.stderr)
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_only_explicit_empty_value_clears_the_set(self) -> None:
+        self.prepare_chain()
+        self.write_task_statuses({"TASK-B": "todo"})
+        args = ("revise-task-dependencies", "--feature-id", self.feature_id,
+                "--task-id", "TASK-B", "--dry-run", "--depends-on")
+        before = self.state_bytes()
+        for value in (" ", ",", "TASK-A,", ",TASK-A", "TASK-X,,TASK-A"):
+            with self.subTest(value=value):
+                rejected = self.cli(*args, value)
+                self.assertEqual(rejected.returncode, 2)
+                self.assertIs(self.details_of(rejected)["state_changed"], False)
+        preview = json.loads(self.cli(*args, "").stdout)
+        self.assertIn('--depends-on ""', " ".join(preview["impact"]["steps"]))
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_stale_graph_cannot_be_approved_or_released_using_old_checks(self) -> None:
+        self.prepare_chain()
+        self.finish_task("TASK-X")
+        self.commit_state()
+        options = {"repo": self.repo, "feature_id": self.feature_id}
+        lifecycle_state.record_validation(**options, result="pass")
+        self.write_task_statuses({"TASK-A": "cancelled"})
+        self.assertEqual(lifecycle_state.next_action(self.repo)["stage"], "build")
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "feature-has-stale-task-completions"):
+            lifecycle_state.record_review(**options, decision="approved")
+        self.write_task_statuses({"TASK-A": "done"})
+        lifecycle_state.record_review(**options, decision="approved")
+        self.write_task_statuses({"TASK-A": "cancelled"})
+        self.assertEqual(lifecycle_state.next_action(self.repo)["stage"], "build")
+        before = self.state_bytes()
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "feature-has-stale-task-completions"):
+            lifecycle_state.record_release(**options)
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_cancelled_prerequisite_rejected_for_new_task_and_repeated_completion(self) -> None:
+        self.prepare_chain()
+        self.write_task_statuses({"TASK-A": "cancelled"})
+        before = self.state_bytes()
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "cancelled-task-dependency"):
+            lifecycle_state.add_task(repo=self.repo, feature_id=self.feature_id, task_id="TASK-Y",
+                                     title="New task", depends_on=["TASK-A"])
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "task-dependencies-not-done"):
+            lifecycle_state.set_task_status(repo=self.repo, feature_id=self.feature_id, task_id="TASK-C", status="done")
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_preview_becomes_stale_after_the_state_changes(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-X", status="in_progress",
+        )
+        before = self.state_bytes()
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--expect", preview["preview_id"], "--reason", "stale preview",
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("task-dependency-preview-expired", rejected.stderr.splitlines()[0])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_one_preview_applied_concurrently_changes_state_once(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        command = [
+            sys.executable, str(HERE / "lifecycle_state.py"), "--repo", str(self.repo),
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--expect", preview["preview_id"], "--reason", "concurrent apply",
+        ]
+        first = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        second = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        first_out, first_error = first.communicate(timeout=30)
+        second_out, second_error = second.communicate(timeout=30)
+        outcomes = [
+            (first.returncode, first_out, first_error),
+            (second.returncode, second_out, second_error),
+        ]
+        self.assertEqual(sorted(code for code, _, _ in outcomes), [0, 2])
+        rejected = next(error for code, _, error in outcomes if code == 2)
+        self.assertIn("task-dependency-preview-expired", rejected)
+        feature = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)["feature"]
+        self.assertEqual(feature["tasks"]["TASK-B"]["depends_on"], ["TASK-X"])
+
+    def test_dependency_revision_rejects_illegal_references(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        before = self.state_bytes()
+        cases = {
+            "unknown": ("TASK-MISSING", "unknown-task-dependency"),
+            "self": ("TASK-B", "invalid-task-depends-on"),
+            "duplicate": ("TASK-A,TASK-A", "duplicate-task-depends-on"),
+        }
+        for label, (value, expected) in cases.items():
+            with self.subTest(label=label):
+                rejected = self.cli(
+                    "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+                    "--depends-on", value, "--dry-run",
+                )
+                self.assertEqual(rejected.returncode, 2)
+                self.assertIn(expected, rejected.stderr.splitlines()[0])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_dependency_revision_rejects_a_cycle(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        before = self.state_bytes()
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-A",
+            "--depends-on", "TASK-C", "--dry-run",
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("task-dependency-cycle", rejected.stderr.splitlines()[0])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_dependency_revision_requires_a_reopened_target(self) -> None:
+        self.prepare_chain()
+        before = self.state_bytes()
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        details = self.details_of(rejected)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("task-dependency-revision-requires-reopen", rejected.stderr.splitlines()[0])
+        self.assertEqual(details["current_status"], "done")
+        self.assertFalse(details["state_changed"])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_dependency_revision_rejects_an_in_flight_target_and_downstream(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="in_progress",
+        )
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("task-dependency-revision-requires-handover", rejected.stderr.splitlines()[0])
+
+        self.write_task_statuses({"TASK-B": "todo", "TASK-C": "in_progress"})
+        blocked = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        details = self.details_of(blocked)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertIn("task-dependency-revision-has-in-flight-downstream", blocked.stderr.splitlines()[0])
+        self.assertEqual(details["impact"]["in_flight"], ["TASK-C"])
+        self.assertEqual(self.task_statuses()["TASK-C"], "in_progress")
+
+    def test_dependency_revision_requires_expect_and_reason(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        before = self.state_bytes()
+        missing_set = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B", "--dry-run",
+        )
+        self.assertEqual(missing_set.returncode, 2)
+        self.assertIn(
+            "task-dependency-revision-requires-dependency-set", missing_set.stderr.splitlines()[0],
+        )
+        missing_expect = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--reason", "no preview",
+        )
+        self.assertEqual(missing_expect.returncode, 2)
+        self.assertIn(
+            "task-dependency-revision-requires-expect", missing_expect.stderr.splitlines()[0],
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        missing_reason = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--expect", preview["preview_id"],
+        )
+        self.assertEqual(missing_reason.returncode, 2)
+        self.assertIn(
+            "task-dependency-revision-requires-reason", missing_reason.stderr.splitlines()[0],
+        )
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_dependency_revision_rejects_a_closed_feature(self) -> None:
+        self.prepare_chain()
+        state = lifecycle_state.load(self.repo)
+        state["features"][self.feature_id]["status"] = "cancelled"
+        state["requirements"][self.requirement_id]["status"] = "cancelled"
+        lifecycle_state.state_path(self.repo).write_text(
+            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn(
+            "feature-not-open-for-task-dependency-revision", rejected.stderr.splitlines()[0],
+        )
+
+    def test_dependency_revision_rejects_a_task_from_another_feature(self) -> None:
+        self.prepare_chain()
+        self.capture("REQ-other")
+        lifecycle_state.mark_requirement_ready(repo=self.repo, requirement_id="REQ-other")
+        self.start("REQ-other", "FEAT-other")
+        lifecycle_state.add_task(
+            repo=self.repo, feature_id="FEAT-other", task_id="TASK-foreign", title="Foreign task",
+        )
+        before = self.state_bytes()
+        rejected = self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-foreign", "--dry-run",
+        )
+        details = self.details_of(rejected)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("unknown-task-dependency", rejected.stderr.splitlines()[0])
+        self.assertEqual(details["unknown_dependencies"], ["TASK-foreign"])
+        self.assertEqual(self.state_bytes(), before)
+
+    def test_delivery_check_rejects_a_finished_task_whose_prerequisite_was_cancelled(self) -> None:
+        self.prepare_chain()
+        self.finish_task("TASK-X")
+        self.write_task_statuses({"TASK-A": "cancelled"})
+        self.commit_state("cancel the prerequisite")
+        with self.assertRaisesRegex(
+            lifecycle_state.LifecycleStateError, "feature-has-stale-task-completions",
+        ):
+            lifecycle_state.record_validation(repo=self.repo, feature_id=self.feature_id, result="pass")
+
+    def test_dependency_revision_write_failure_reports_unknown_change(self) -> None:
+        self.prepare_chain()
+        lifecycle_state.set_task_status(
+            repo=self.repo, feature_id=self.feature_id, task_id="TASK-B", status="todo",
+        )
+        preview = json.loads(self.cli(
+            "revise-task-dependencies", "--feature-id", self.feature_id, "--task-id", "TASK-B",
+            "--depends-on", "TASK-X", "--dry-run",
+        ).stdout)
+        argv = [
+            "--repo", str(self.repo), "revise-task-dependencies", "--feature-id", self.feature_id,
+            "--task-id", "TASK-B", "--depends-on", "TASK-X",
+            "--expect", preview["preview_id"], "--reason", "recover after replacement",
+        ]
+        with (
+            mock.patch.object(
+                lifecycle_state, "_sync_directory",
+                side_effect=lifecycle_state.LifecycleStateError("cannot-sync-state-directory"),
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as captured_stderr,
+        ):
+            self.assertEqual(lifecycle_state.main(argv), 2)
+        lines = captured_stderr.getvalue().splitlines()
+        self.assertEqual(lines[0], "lifecycle-state-error: cannot-sync-state-directory")
+        details = json.loads(lines[1].removeprefix("error-details: "))
+        self.assertEqual(details["operation"], "revise-task-dependencies")
+        feature = lifecycle_state.feature_projection(repo=self.repo, feature_id=self.feature_id)["feature"]
+        self.assertEqual(feature["tasks"]["TASK-B"]["depends_on"], ["TASK-X"])
 
 
 if __name__ == "__main__":

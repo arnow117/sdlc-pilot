@@ -61,14 +61,16 @@ plan
 发布前同时满足：
 
 1. 所有有效 Task 为 `done`。
-2. 产品上下文中的每条验收条件都有适用的实际检查结果；仍待必要真人观察时按
+2. `feature-projection` 的 `dependency_review` 没有遗留不一致：没有已完成但前置未全部完成的 Task，
+   也没有被上游重开退回 `todo` 后尚未重新确认的下游。
+3. 产品上下文中的每条验收条件都有适用的实际检查结果；仍待必要真人观察时按
    [阶段协议的按需人工验收与验证历史](stage-agent-protocol.md#按需人工验收与验证历史)
    记录候选、待项和接续方式，但尚未满足发布条件。
-3. 必要测试与静态检查本轮真实执行成功，或按
+4. 必要测试与静态检查本轮真实执行成功，或按
    [阶段协议 §5 的证据适用性](stage-agent-protocol.md#5-evidence-git-and-mandatory-stop)
    证明既有证据仍适用且覆盖当前候选。
-4. validation 已通过，review 已批准对应的 validation commit。
-5. validation commit 到当前 HEAD 在 `.sdlc-v1/**` 之外无差异，且业务代码工作树干净。
+5. validation 已通过，review 已批准对应的 validation commit。
+6. validation commit 到当前 HEAD 在 `.sdlc-v1/**` 之外无差异，且业务代码工作树干净。
 
 未满足时列出具体缺口：实现或测试缺口回 build；验证过期回 validate；评审问题回 build 后重新 validate/review。
 

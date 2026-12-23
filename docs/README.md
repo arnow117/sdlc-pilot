@@ -22,6 +22,7 @@
 | 什么时候做安全扫描，缺少工具怎么办？ | [选择扫描与处理证据](../skills/sdlc/references/validate-modes/security-scan.md) |
 | 第一次做原型或调整已有界面，要准备哪些输入？ | [原型任务与输入](../skills/sdlc-prototype/SKILL.md#识别任务) |
 | 开发分支登记错误，怎样修正并确认写入结果？ | [开发分支登记迁移](../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移) |
+| 要改同一交付项里的任务先后，下游怎么复核？ | [调整任务依赖与下游复核](../skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核) |
 | T3 的阶段执行者能否继续派工？ | [阶段边界](../skills/sdlc/references/stage-agent-protocol.md#t3-layer-boundary)及 [T3 适配说明](../skills/sdlc/references/runtime-adapters/t3-code.md) |
 
 ## 维护 sdlc-pilot

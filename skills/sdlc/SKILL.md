@@ -117,6 +117,7 @@ mark-requirement-ready
 start-feature
 add-task
 set-task-status
+revise-task-dependencies
 record-validation
 record-review
 record-release
@@ -131,6 +132,11 @@ Task、validation、review 或 release 的转换。
 `revise-requirement` 只修改尚未绑定 Feature 的 `captured` Requirement；
 `cancel-requirement` 只取消未绑定且没有活动依赖方的 backlog 项。两者保留
 原 ID 和 Git 历史，不能用来改写已进入交付的需求。
+
+`revise-task-dependencies` 调整同一 Feature 内一个 Task 的依赖集合：先 `--dry-run` 预览影响，
+再带 `--expect <preview_id> --reason <理由>` 应用。它不跨 Feature、不恢复已取消的 Task，
+也不改写 Task 正文或工程上下文。用法、判据和错误码唯一见
+[调整任务依赖与下游复核](references/lightweight-runtime.md#调整任务依赖与下游复核)。
 
 `retract-release` 只用于纠正尚未完成声明发布目标及该目标要求的 smoke、
 观测，却误写成 `released` 的记录；发布目标可以是明确约定的源码分发，

@@ -56,7 +56,7 @@ start-feature → add-task → set-task-status
 ```
 
 1. 规划：在 [Plan 的复用评估](../sdlc-plan/SKILL.md#流程)中处理[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，把产品验收条件映射到设计和 Task，写入研发上下文；同时标明 usage 入口、故事和参数来源是否受影响。
-2. 实现：依赖就绪的 Task 才开始；默认先写失败测试，再实现最小改动，并同步受影响的 usage 文档。
+2. 实现：依赖就绪的 Task 才开始；前置关系是传递的，整条路径上的前置 Task 全部完成才可开始。默认先写失败测试，再实现最小改动，并同步受影响的 usage 文档。
 3. 调试：用假设和最小实验定位问题，避免无依据地连续改动。
 4. 验证：运行与 diff 相符的检查；对于受影响的使用路径，按全局 usage 入口实际操作并记录范围，再把通过结果绑定到当前集成 commit。
 5. 评审：根据 surface map 和 diff 加载相关角色；必须修复项清零后批准，并核对使用文档、参数和实际结果一致。
@@ -72,5 +72,8 @@ start-feature → add-task → set-task-status
 ## Commit 一致性
 
 全部 Task 完成后才能记录通过验证。验证时 `.sdlc-v1/**` 之外的业务代码工作树必须干净；命令保存测试时的 HEAD 作为 validation commit。之后可以提交仅修改 `.sdlc-v1/**` 的状态、上下文和证据。评审与发布要求 validation commit 到当前 HEAD 在该目录之外无差异，且业务代码工作树干净。Task 重新打开或业务代码变化后，重新验证。
+
+上游重开或依赖调整会把受影响的已完成下游退回 `todo` 待复核；这些 Task 重新确认之前，Feature 不算完成。
+仍适用的成果可以按当前证据重新确认后沿用，不必重复实现。
 
 工程侧发现产品规则缺口时，停止相关 Task，将问题写回产品上下文，由产品侧决定补充规则、增加 Task 或建立新 Requirement。

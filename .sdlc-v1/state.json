@@ -466,6 +466,51 @@
         "commit": "2b59ea683c86eef4be7c7c99ccd105fb4986aa54",
         "result": "pass"
       }
+    },
+    "FEAT-task-dependencies": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T12:05:28Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-task-dependencies.engineering.md": "b1bd09be4796dbbd0cc915b279063313bc1d0cb690f26815a8fa69441326f6da",
+            ".sdlc-v1/context/REQ-task-dependencies.product.md": "e015c4890fbadc0e5b8255060d23b8a31bfd98f74310d3d67d3a980bb5c512e6"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-23T12:05:28Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-task-dependencies.engineering.md",
+      "id": "FEAT-task-dependencies",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-task-dependencies",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "in_progress",
+      "tasks": {
+        "T01": {
+          "depends_on": [],
+          "id": "T01",
+          "status": "done",
+          "title": "动态调整任务依赖并递归复核下游",
+          "updated_at": "2026-12-23T12:35:31Z"
+        }
+      },
+      "updated_at": "2026-12-23T12:35:31Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
     }
   },
   "requirements": {
@@ -637,6 +682,29 @@
       "status": "released",
       "title": "按宿主能力修复 T3 阶段调度",
       "updated_at": "2026-11-15T15:58:34Z"
+    },
+    "REQ-task-dependencies": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-23T12:03:33Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-task-dependencies.product.md": "e015c4890fbadc0e5b8255060d23b8a31bfd98f74310d3d67d3a980bb5c512e6"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-23T12:01:59Z",
+      "depends_on": [],
+      "description": "预览并替换或清空任务依赖，递归复核下游，仅让证据失效者返工，防止循环、并发覆盖和绕过核心依赖，确保 worktree 安全交接。",
+      "domain": "general",
+      "feature_id": "FEAT-task-dependencies",
+      "id": "REQ-task-dependencies",
+      "priority": "P2",
+      "product_context_ref": ".sdlc-v1/context/REQ-task-dependencies.product.md",
+      "status": "in_delivery",
+      "title": "动态调整同一 Feature 内的任务依赖",
+      "updated_at": "2026-12-23T12:35:31Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",

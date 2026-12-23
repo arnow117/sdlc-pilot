@@ -1339,6 +1339,8 @@ def _mutate(
             _reject_staged_state(root)
             timestamp = _timestamp(at, label="operation-at") if at is not None else _now()
             result = operation(state, timestamp)
+            if result.get("state_changed") is False:
+                return result
             _write_replacement(root, path, state, expected_identity=identity)
             return result
 
@@ -1759,6 +1761,9 @@ def add_task(
         missing = [item for item in dependencies if item not in tasks]
         if missing:
             raise LifecycleStateError("unknown-task-dependency:" + feature_id + "/" + ",".join(sorted(missing)))
+        cancelled = [item for item in dependencies if tasks[item]["status"] == "cancelled"]
+        if cancelled:
+            raise LifecycleStateError("cancelled-task-dependency:" + feature_id + "/" + ",".join(sorted(cancelled)))
         record = {"id": task_id, "title": title, "status": "todo", "depends_on": list(dependencies), "updated_at": timestamp}
         tasks[task_id] = record
         feature["updated_at"] = timestamp
@@ -1775,16 +1780,63 @@ def _reset_delivery_checks(feature: dict[str, object]) -> None:
     _clear_acceptance_snapshot(feature, "validation", "review")
 
 
+def _task_ancestors(tasks: Mapping[str, object], task_id: str) -> list[str]:
+    """Every task the given task transitively depends on."""
+    ancestors: set[str] = set()
+    stack = [str(dependency) for dependency in tasks[task_id]["depends_on"]]
+    while stack:
+        node = stack.pop()
+        if node in ancestors:
+            continue
+        ancestors.add(node)
+        stack.extend(str(item) for item in tasks[node]["depends_on"])
+    return sorted(ancestors)
+
+
+def _downstream_closure(tasks: Mapping[str, object], task_id: str) -> list[str]:
+    """Every task that transitively depends on the given task."""
+    dependents: dict[str, list[str]] = {item: [] for item in tasks}
+    for item, task in tasks.items():
+        for dependency in task["depends_on"]:
+            dependents[str(dependency)].append(item)
+    downstream: set[str] = set()
+    stack = list(dependents[task_id])
+    while stack:
+        node = stack.pop()
+        if node in downstream:
+            continue
+        downstream.add(node)
+        stack.extend(dependents[node])
+    return sorted(downstream)
+
+
 def _unmet_task_dependencies(task: Mapping[str, object], tasks: Mapping[str, object]) -> list[str]:
-    dependencies = task["depends_on"]
-    assert isinstance(dependencies, list)
+    """Direct and transitive prerequisites that are not done.
+
+    A task may only start or finish when every prerequisite on the whole path is
+    done. Checking only direct prerequisites lets a finished intermediate node
+    hide an unfinished ancestor.
+    """
     unmet: list[str] = []
-    for dependency in dependencies:
-        dependency_task = tasks[str(dependency)]
-        assert isinstance(dependency_task, Mapping)
-        if dependency_task["status"] != "done":
-            unmet.append(str(dependency))
+    for ancestor in _task_ancestors(tasks, str(task["id"])):
+        ancestor_task = tasks[ancestor]
+        assert isinstance(ancestor_task, Mapping)
+        if ancestor_task["status"] != "done":
+            unmet.append(ancestor)
     return sorted(unmet)
+
+
+def _stale_completed_tasks(tasks: Mapping[str, object]) -> list[str]:
+    """Finished tasks whose transitive prerequisites are not all done."""
+    stale: list[str] = []
+    for task_id in sorted(tasks):
+        task = tasks[task_id]
+        assert isinstance(task, Mapping)
+        if task["status"] != "done":
+            continue
+        if _unmet_task_dependencies(task, tasks):
+            stale.append(task_id)
+    return stale
 
 
 def _available_task_transitions(
@@ -1797,6 +1849,10 @@ def _available_task_transitions(
     available = set(_TASK_TRANSITIONS[current_status])
     if _unmet_task_dependencies(task, tasks):
         available.difference_update({"in_progress", "done"})
+    if current_status in {"done", "in_progress"} and any(
+        tasks[item]["status"] == "in_progress" for item in _downstream_closure(tasks, str(task["id"]))
+    ):
+        available.difference_update({"todo", "done"})
     return sorted(available)
 
 
@@ -1813,6 +1869,7 @@ def _task_status_rejection(
     effect: str,
     feature_status: str | None = None,
     unmet_dependencies: list[str] | None = None,
+    in_flight_downstream: list[str] | None = None,
 ) -> LifecycleStateError:
     details: dict[str, object] = {
         "message": message,
@@ -1830,6 +1887,8 @@ def _task_status_rejection(
         details["feature_status"] = feature_status
     if unmet_dependencies:
         details["unmet_dependencies"] = unmet_dependencies
+    if in_flight_downstream:
+        details["in_flight_downstream"] = in_flight_downstream
     return LifecycleStateError(code, details=details)
 
 
@@ -1848,6 +1907,46 @@ def _unknown_task_status_details(
         "allowed_next": None,
         "state_changed": "unknown",
     }
+
+
+def _cascade_invalidated_downstream(
+    feature: Mapping[str, object], tasks: dict[str, object], task_id: str, timestamp: str,
+    *, current_status: str, requested_status: str,
+) -> list[str]:
+    """Withdraw finished downstream work that the current transition invalidates.
+
+    Reopening a task, or finishing a task whose ancestor was reopened, makes the
+    finished downstream results unproven. Those tasks return to ``todo`` so their
+    evidence is reviewed again. A downstream task that still has a writer is never
+    cancelled or rewritten silently: the caller must hand the write right back
+    first.
+    """
+    downstream = _downstream_closure(tasks, task_id)
+    in_flight = [item for item in downstream if tasks[item]["status"] == "in_progress"]
+    if in_flight:
+        raise _task_status_rejection(
+            "task-dependency-handover-required:" + feature["id"] + "/" + ",".join(in_flight),
+            feature_id=str(feature["id"]),
+            task_id=task_id,
+            current_status=current_status,
+            requested_status=requested_status,
+            allowed_next=_available_task_transitions(feature, tasks[task_id], tasks),
+            message="下游 Task 仍有执行者写权，本次转换被拒绝。",
+            hint=(
+                "先让下列下游 Task 交还写权（set-task-status --status todo），"
+                "再重新执行本次转换；不得用取消代替交还。"
+            ),
+            effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+            feature_status=str(feature["status"]),
+            in_flight_downstream=in_flight,
+        )
+    withdrawn: list[str] = []
+    for item in downstream:
+        if tasks[item]["status"] == "done":
+            tasks[item]["status"] = "todo"
+            tasks[item]["updated_at"] = timestamp
+            withdrawn.append(item)
+    return withdrawn
 
 
 def set_task_status(
@@ -1881,9 +1980,7 @@ def set_task_status(
         if not isinstance(task, dict):
             raise LifecycleStateError(f"task-not-found:{feature_id}/{task_id}")
         old_status = str(task["status"])
-        if status == old_status:
-            return {"operation": "set-task-status", "idempotent": True, "task": deepcopy(task), "feature_id": feature_id}
-        if status not in _TASK_TRANSITIONS[old_status]:
+        if status != old_status and status not in _TASK_TRANSITIONS[old_status]:
             reopens_completed_task = old_status == "done" and status == "in_progress"
             hint = "请从 allowed_next 选择下一状态；必要时先读取 feature-projection 和 next。"
             effect = "本次拒绝未写入状态，对现有状态和交付检查无影响。"
@@ -1921,18 +2018,351 @@ def set_task_status(
                     feature_status=str(feature["status"]),
                     unmet_dependencies=unmet,
                 )
+        if status == old_status:
+            return {"operation": "set-task-status", "idempotent": True, "task": deepcopy(task), "feature_id": feature_id}
+        withdrawn: list[str] = []
+        # Completing a prerequisite in an old inconsistent graph must not
+        # silently restore trust in downstream evidence.
+        if status == "done" or (status == "todo" and old_status in {"done", "in_progress"}):
+            withdrawn = _cascade_invalidated_downstream(
+                feature, tasks, task_id, timestamp,
+                current_status=old_status, requested_status=status,
+            )
         task["status"] = status
         task["updated_at"] = timestamp
-        if status != "done" or old_status == "done":
+        if status != "done" or old_status == "done" or withdrawn:
             _reset_delivery_checks(feature)
         feature["status"] = "in_progress"
         feature["updated_at"] = timestamp
         requirement = _requirement(state, str(feature["requirement_id"]))
         requirement["status"] = "in_delivery"
         requirement["updated_at"] = timestamp
-        return {"operation": "set-task-status", "idempotent": False, "task": deepcopy(task), "feature_id": feature_id}
+        return {
+            "operation": "set-task-status", "idempotent": False, "task": deepcopy(task),
+            "feature_id": feature_id, "withdrawn_downstream": withdrawn,
+        }
 
     return _mutate(repo, operation, at=at)
+
+
+def _unknown_dependency_revision_details(
+    *, feature_id: str, task_id: str,
+) -> dict[str, object]:
+    return {
+        "message": "无法确认 Task 依赖变更的写入是否完成。",
+        "hint": "先运行 feature-projection 和 next 只读查询当前状态，再决定是否重新预览和重试。",
+        "effect": "本次操作的写入结果未知；不要根据退出码或错误名称推断状态未变化。",
+        "operation": "revise-task-dependencies",
+        "feature_id": feature_id,
+        "task_id": task_id,
+        "state_changed": "unknown",
+    }
+
+
+def _dependency_revision_rejection(
+    code: str, *, feature_id: str, task_id: str, message: str, hint: str, effect: str,
+    impact: Mapping[str, object] | None = None, **extra: object,
+) -> LifecycleStateError:
+    details: dict[str, object] = {
+        "message": message,
+        "hint": hint,
+        "effect": effect,
+        "operation": "revise-task-dependencies",
+        "feature_id": feature_id,
+        "task_id": task_id,
+        "state_changed": False,
+    }
+    if impact is not None:
+        details["impact"] = dict(impact)
+    details.update(extra)
+    return LifecycleStateError(code, details=details)
+
+
+def _dependency_revision_token(
+    feature: Mapping[str, object], task_id: str, proposed: Sequence[str],
+) -> str:
+    """Bind the full visible Feature snapshot, target and proposed set."""
+    payload = {"feature": feature, "target_task_id": task_id, "proposed_depends_on": sorted(proposed)}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _dependency_revision_impact(
+    feature: Mapping[str, object], task_id: str, proposed: Sequence[str],
+) -> dict[str, object]:
+    """List the downstream work a dependency revision reaches."""
+    tasks = feature["tasks"]
+    assert isinstance(tasks, Mapping)
+    current = [str(item) for item in tasks[task_id]["depends_on"]]
+    proposed_list = [str(item) for item in proposed]
+    equivalent = set(current) == set(proposed_list)
+    # Replacing incoming edges cannot change the target's descendants in a DAG.
+    affected = _downstream_closure(tasks, task_id)
+    direct = sorted(item for item in tasks if task_id in tasks[item]["depends_on"])
+    indirect = sorted(set(affected) - set(direct))
+    in_flight = [item for item in affected if tasks[item]["status"] == "in_progress"]
+    needs_reconfirmation = [] if equivalent else [
+        item for item in affected if tasks[item]["status"] == "done"
+    ]
+    steps: list[str] = []
+    if in_flight:
+        steps.append(
+            "先让下列下游 Task 交还写权，再重新预览：" + ",".join(in_flight)
+        )
+    if needs_reconfirmation:
+        steps.append(
+            "下列已完成下游 Task 将退回 todo，需重新确认后才能再次完成：" + ",".join(needs_reconfirmation)
+        )
+    if equivalent:
+        steps.append("本次依赖集合与当前一致，不会改变任何 Task 状态或交付检查。")
+    else:
+        steps.append(
+            "应用变更：revise-task-dependencies --feature-id " + str(feature["id"])
+            + " --task-id " + task_id + " --depends-on " + (",".join(proposed_list) or '""')
+            + " --expect <preview-id> --reason <理由>"
+        )
+    steps.append("变更后读回 feature-projection，确认依赖集合与下游 Task 状态。")
+    return {
+        "current_depends_on": current,
+        "proposed_depends_on": proposed_list,
+        "equivalent": equivalent,
+        "direct_downstream": direct,
+        "indirect_downstream": indirect,
+        "in_flight": in_flight,
+        "needs_reconfirmation": needs_reconfirmation,
+        "unaffected_tasks": sorted(set(tasks) - {task_id} - set(affected)),
+        "steps": steps,
+    }
+
+
+def revise_task_dependencies(
+    *, repo: str | os.PathLike[str] = ".", feature_id: str, task_id: str,
+    depends_on: Sequence[str] | None = None, dry_run: bool = False,
+    expect: str | None = None, reason: str | None = None, at: str | None = None,
+) -> dict[str, object]:
+    """Preview or apply one task's dependency set inside its own Feature.
+
+    ``--depends-on`` always carries the complete replacement set. The dry run
+    writes nothing and returns a preview identifier; the apply repeats the same
+    checks under the write lock and only proceeds while the preview still holds.
+    """
+    try:
+        feature_id = _id(feature_id, label="feature-id")
+        task_id = _id(task_id, label="task-id")
+        if depends_on is None or isinstance(depends_on, (str, bytes)):
+            raise LifecycleStateError("task-dependency-revision-requires-dependency-set")
+        proposed = [_id(item, label="task-depends-on-item") for item in depends_on]
+        if len(set(proposed)) != len(proposed):
+            raise LifecycleStateError("duplicate-task-depends-on")
+        if task_id in proposed:
+            raise LifecycleStateError("invalid-task-depends-on")
+        if dry_run:
+            if expect is not None or reason is not None:
+                raise LifecycleStateError("task-dependency-preview-accepts-no-expect-or-reason")
+        else:
+            if expect is None:
+                raise LifecycleStateError("task-dependency-revision-requires-expect")
+            expect = _text(expect, label="task-dependency-expect")
+            if reason is None:
+                raise LifecycleStateError("task-dependency-revision-requires-reason")
+            reason = _text(reason, label="task-dependency-revision-reason")
+    except LifecycleStateError as exc:
+        raise _dependency_revision_rejection(
+            str(exc), feature_id=feature_id, task_id=task_id,
+            message="调整依赖的参数不完整或无效。",
+            hint='检查 ID、完整依赖集合和预览参数。清空时显式传 --depends-on ""。',
+            effect="参数检查未通过，未写入状态。",
+        ) from exc
+
+    def evaluate(state: Mapping[str, object]) -> tuple[dict[str, object], dict[str, object]]:
+        features = state["features"]
+        assert isinstance(features, dict)
+        feature = features.get(feature_id)
+        if not isinstance(feature, dict):
+            raise _dependency_revision_rejection(
+                f"feature-not-found:{feature_id}", feature_id=feature_id, task_id=task_id,
+                message="目标 Feature 不存在。",
+                hint="先用 discover 或 feature-projection 核对完整 Feature ID。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+            )
+        if feature["status"] not in {"planned", "in_progress"}:
+            raise _dependency_revision_rejection(
+                f"feature-not-open-for-task-dependency-revision:{feature_id}",
+                feature_id=feature_id, task_id=task_id,
+                message="Feature 已关闭，不能修改其中的 Task 依赖。",
+                hint="先运行 feature-projection 和 next 只读确认历史状态与后续工作。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                feature_status=str(feature["status"]),
+            )
+        tasks = feature["tasks"]
+        assert isinstance(tasks, dict)
+        task = tasks.get(task_id)
+        if not isinstance(task, dict):
+            raise _dependency_revision_rejection(
+                f"task-not-found:{feature_id}/{task_id}", feature_id=feature_id, task_id=task_id,
+                message="目标 Task 不存在。",
+                hint="先用 feature-projection 核对本 Feature 内的完整 Task ID。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+            )
+        missing = [item for item in proposed if item not in tasks]
+        if missing:
+            raise _dependency_revision_rejection(
+                "unknown-task-dependency:" + feature_id + "/" + ",".join(sorted(missing)),
+                feature_id=feature_id, task_id=task_id,
+                message="依赖引用了本 Feature 中不存在的 Task。",
+                hint="依赖只能引用同一 Feature 内已存在且未取消的其他 Task。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                unknown_dependencies=sorted(missing),
+            )
+        cancelled = [item for item in proposed if tasks[item]["status"] == "cancelled"]
+        if cancelled:
+            raise _dependency_revision_rejection(
+                "cancelled-task-dependency:" + feature_id + "/" + ",".join(sorted(cancelled)),
+                feature_id=feature_id, task_id=task_id,
+                message="依赖引用了已取消的 Task。",
+                hint="已取消的 Task 不能恢复，也不能充当前置依赖。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                cancelled_dependencies=sorted(cancelled),
+            )
+        graph = {item: task_record["depends_on"] for item, task_record in tasks.items()}
+        graph[task_id] = proposed
+        cycle = _cycle(graph)
+        if cycle:
+            raise _dependency_revision_rejection(
+                "task-dependency-cycle:" + feature_id + "/" + "->".join(cycle),
+                feature_id=feature_id, task_id=task_id,
+                message="本次依赖集合会形成环。",
+                hint="依赖必须是本 Feature 内的有向无环关系；自依赖和环都被拒绝。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                cycle=list(cycle),
+            )
+        impact = _dependency_revision_impact(feature, task_id, proposed)
+        current_status = str(task["status"])
+        if current_status == "done":
+            raise _dependency_revision_rejection(
+                f"task-dependency-revision-requires-reopen:{feature_id}/{task_id}",
+                feature_id=feature_id, task_id=task_id,
+                message="目标 Task 已完成，先重开再调整依赖。",
+                hint=(
+                    "先执行 set-task-status --status todo 重开该 Task；重开会同时把受影响的"
+                    "已完成下游退回 todo，随后重新预览。"
+                ),
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                impact=impact, current_status=current_status,
+            )
+        if current_status == "in_progress":
+            raise _dependency_revision_rejection(
+                f"task-dependency-revision-requires-handover:{feature_id}/{task_id}",
+                feature_id=feature_id, task_id=task_id,
+                message="目标 Task 仍在执行中，先交还写权再调整依赖。",
+                hint="先让该 Task 的执行者交还写权（set-task-status --status todo），再重新预览。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                impact=impact, current_status=current_status,
+            )
+        if current_status == "cancelled":
+            raise _dependency_revision_rejection(
+                f"task-dependency-revision-target-cancelled:{feature_id}/{task_id}",
+                feature_id=feature_id, task_id=task_id,
+                message="目标 Task 已取消，不能恢复也不能调整依赖。",
+                hint="已取消的 Task 不能恢复，也不能充当前置依赖。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                impact=impact, current_status=current_status,
+            )
+        if impact["in_flight"]:
+            raise _dependency_revision_rejection(
+                "task-dependency-revision-has-in-flight-downstream:"
+                + feature_id + "/" + ",".join(impact["in_flight"]),
+                feature_id=feature_id, task_id=task_id,
+                message="下游 Task 仍有执行者写权，本次变更被拒绝。",
+                hint=(
+                    "先让下列下游 Task 交还写权（set-task-status --status todo），"
+                    "再重新预览；不得用取消代替交还。"
+                ),
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                impact=impact, in_flight_downstream=list(impact["in_flight"]),
+            )
+        return feature, impact
+
+    if dry_run:
+        state = load(repo)
+        feature, impact = evaluate(state)
+        preview_id = _dependency_revision_token(feature, task_id, proposed)
+        return {
+            "operation": "revise-task-dependencies",
+            "dry_run": True,
+            "feature_id": feature_id,
+            "task_id": task_id,
+            "preview_id": preview_id,
+            "impact": impact,
+            "state_changed": False,
+        }
+
+    def operation(state: dict[str, object], timestamp: str) -> dict[str, object]:
+        feature, impact = evaluate(state)
+        preview_id = _dependency_revision_token(feature, task_id, proposed)
+        if preview_id != expect:
+            raise _dependency_revision_rejection(
+                "task-dependency-preview-expired", feature_id=feature_id, task_id=task_id,
+                message="预览标识已过期，或与本次请求的目标和依赖集合不匹配。",
+                hint="重新运行 --dry-run 预览，并用新的 --expect 标识再次应用。",
+                effect="本次拒绝未写入状态，对现有状态和交付检查无影响。",
+                impact=impact, expected_preview_id=expect, current_preview_id=preview_id,
+            )
+        tasks = feature["tasks"]
+        assert isinstance(tasks, dict)
+        task = tasks[task_id]
+        if impact["equivalent"]:
+            return {
+                "operation": "revise-task-dependencies",
+                "dry_run": False,
+                "feature_id": feature_id,
+                "task_id": task_id,
+                "preview_id": preview_id,
+                "reason": reason,
+                "impact": impact,
+                "withdrawn_downstream": [],
+                "equivalent": True,
+                "state_changed": False,
+            }
+        withdrawn: list[str] = []
+        for item in impact["needs_reconfirmation"]:
+            tasks[item]["status"] = "todo"
+            tasks[item]["updated_at"] = timestamp
+            withdrawn.append(item)
+        task["depends_on"] = list(proposed)
+        task["updated_at"] = timestamp
+        if withdrawn:
+            _reset_delivery_checks(feature)
+        feature["updated_at"] = timestamp
+        requirement = _requirement(state, str(feature["requirement_id"]))
+        requirement["status"] = "in_delivery"
+        requirement["updated_at"] = timestamp
+        return {
+            "operation": "revise-task-dependencies",
+            "dry_run": False,
+            "feature_id": feature_id,
+            "task_id": task_id,
+            "preview_id": preview_id,
+            "reason": reason,
+            "impact": impact,
+            "withdrawn_downstream": withdrawn,
+            "equivalent": False,
+            "state_changed": True,
+            "task": deepcopy(task),
+        }
+
+    return _mutate(repo, operation, at=at)
+
+
+def _require_completed_tasks(feature: Mapping[str, object]) -> None:
+    tasks = feature["tasks"]
+    assert isinstance(tasks, dict)
+    active = [task for task in tasks.values() if task["status"] != "cancelled"]
+    if not active or any(task["status"] != "done" for task in active):
+        raise LifecycleStateError(f"feature-has-incomplete-active-tasks:{feature['id']}")
+    stale = _stale_completed_tasks(tasks)
+    if stale:
+        raise LifecycleStateError(f"feature-has-stale-task-completions:{feature['id']}/" + ",".join(stale))
 
 
 def record_validation(
@@ -1953,13 +2383,8 @@ def record_validation(
             raise LifecycleStateError("validation-commit-does-not-match-head")
         if feature["status"] in {"released", "cancelled"}:
             raise LifecycleStateError(f"feature-not-open-for-validation:{feature_id}")
-        tasks = feature["tasks"]
-        assert isinstance(tasks, dict)
-        active_tasks = [task for task in tasks.values() if task["status"] != "cancelled"]
-        if result == "pass" and (
-            not active_tasks or any(task["status"] != "done" for task in active_tasks)
-        ):
-            raise LifecycleStateError(f"feature-has-incomplete-active-tasks:{feature_id}")
+        if result == "pass":
+            _require_completed_tasks(feature)
         requirement = _requirement(state, str(feature["requirement_id"]))
         validation_snapshot: dict[str, object] | None = None
         raw_digests: dict[str, str] | None = None
@@ -2015,6 +2440,7 @@ def record_review(
         raw_digests: dict[str, str] | None = None
         snapshot_identities: dict[str, tuple[int, int, int, int]] | None = None
         if decision == "approved":
+            _require_completed_tasks(feature)
             review_snapshot, raw_digests, snapshot_identities = _build_acceptance_snapshot(
                 root,
                 sorted({str(requirement["product_context_ref"]), str(feature["engineering_context_ref"])}),
@@ -2053,6 +2479,7 @@ def record_release(
         head = _code_head(root, state, feature)
         if feature["status"] != "reviewed":
             raise LifecycleStateError(f"feature-not-ready-for-release:{feature_id}")
+        _require_completed_tasks(feature)
         validation = feature["validation"]
         validated_commit = str(validation["commit"])
         if supplied_commit is not None and supplied_commit != validated_commit:
@@ -2128,19 +2555,45 @@ def _readyqueue_state(state: Mapping[str, object]) -> list[dict[str, object]]:
     return result
 
 
+def _dependency_review(feature: Mapping[str, object]) -> dict[str, object]:
+    """Report graph facts that the stored Task statuses do not yet reflect."""
+    tasks = feature["tasks"]
+    assert isinstance(tasks, Mapping)
+    unmet: dict[str, list[str]] = {}
+    for task_id in sorted(tasks):
+        task = tasks[task_id]
+        assert isinstance(task, Mapping)
+        if task["status"] == "done":
+            continue
+        missing = _unmet_task_dependencies(task, tasks)
+        if missing:
+            unmet[task_id] = missing
+    return {
+        "stale_completed_tasks": _stale_completed_tasks(tasks),
+        "unmet_prerequisites": unmet,
+    }
+
+
 def product_projection(*, repo: str | os.PathLike[str] = ".", requirement_id: str) -> dict[str, object]:
     state = load(repo)
     requirement = _requirement(state, _id(requirement_id, label="requirement-id"))
     feature_id = requirement["feature_id"]
     feature = None if feature_id is None else _feature(state, str(feature_id))
-    return {"requirement": deepcopy(requirement), "feature": deepcopy(feature)}
+    result: dict[str, object] = {"requirement": deepcopy(requirement), "feature": deepcopy(feature)}
+    if feature is not None:
+        result["dependency_review"] = _dependency_review(feature)
+    return result
 
 
 def feature_projection(*, repo: str | os.PathLike[str] = ".", feature_id: str) -> dict[str, object]:
     state = load(repo)
     feature = _feature(state, _id(feature_id, label="feature-id"))
     requirement = _requirement(state, str(feature["requirement_id"]))
-    return {"feature": deepcopy(feature), "requirement": deepcopy(requirement)}
+    return {
+        "feature": deepcopy(feature),
+        "requirement": deepcopy(requirement),
+        "dependency_review": _dependency_review(feature),
+    }
 
 
 def _compare_snapshot_with_current(
@@ -2244,6 +2697,8 @@ def _feature_next_stage(feature: Mapping[str, object]) -> tuple[str, str]:
     tasks = feature["tasks"]
     review = feature["review"]
     assert isinstance(tasks, Mapping) and isinstance(review, Mapping)
+    if _stale_completed_tasks(tasks):
+        return "build", "stale-task-completion-requires-review"
     if status_value == "planned":
         if not tasks:
             return "plan", "feature-needs-task-plan"
@@ -2813,6 +3268,11 @@ def _split_ids(value: str) -> list[str]:
     return result
 
 
+def _split_task_dependency_ids(value: str) -> list[str]:
+    # Only an explicit empty value clears the set. Validate empty items as invalid IDs.
+    return [] if value == "" else [item.strip() for item in value.split(",")]
+
+
 def _emit(value: object) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True))
 
@@ -2889,6 +3349,29 @@ def build_parser() -> argparse.ArgumentParser:
     task.add_argument("--task-id", required=True)
     task.add_argument("--status", required=True, choices=sorted(_TASK_STATUSES))
     task.add_argument("--at")
+    dependencies = commands.add_parser(
+        "revise-task-dependencies",
+        help="preview or apply one task's dependency set",
+        description=(
+            "Replace the complete dependency set of one task inside its own Feature. "
+            "Use --dry-run for a read-only impact preview, then apply the change with "
+            "--expect <preview-id> and --reason <reason>. This command never restores a "
+            "cancelled task, never crosses Feature boundaries and never edits engineering context."
+        ),
+    )
+    dependencies.add_argument("--feature-id", required=True)
+    dependencies.add_argument("--task-id", required=True)
+    dependencies.add_argument(
+        "--depends-on", default=None,
+        help="comma-separated task IDs; the complete replacement set; pass an empty value to clear dependencies",
+    )
+    dependencies.add_argument(
+        "--dry-run", action="store_true",
+        help="report the impact and the preview identifier without writing any state",
+    )
+    dependencies.add_argument("--expect", help="preview identifier returned by a previous dry run")
+    dependencies.add_argument("--reason", help="non-empty reason for the applied change")
+    dependencies.add_argument("--at")
     validation = commands.add_parser("record-validation", help="record the feature test result")
     validation.add_argument("--feature-id", required=True)
     validation.add_argument("--result", required=True, choices=("pass", "fail"))
@@ -3021,6 +3504,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = set_task_status(
                 repo=args.repo, feature_id=args.feature_id, task_id=args.task_id, status=args.status, at=args.at,
             )
+        elif args.command == "revise-task-dependencies":
+            result = revise_task_dependencies(
+                repo=args.repo, feature_id=args.feature_id, task_id=args.task_id,
+                depends_on=None if args.depends_on is None else _split_task_dependency_ids(args.depends_on),
+                dry_run=args.dry_run, expect=args.expect, reason=args.reason, at=args.at,
+            )
         elif args.command == "record-validation":
             result = record_validation(
                 repo=args.repo, feature_id=args.feature_id, result=args.result, command=args.test_command,
@@ -3068,6 +3557,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 requested_status=args.status,
             )
             _emit_error_details(details)
+        elif args.command == "revise-task-dependencies":
+            details = exc.details or _unknown_dependency_revision_details(
+                feature_id=args.feature_id,
+                task_id=args.task_id,
+            )
+            _emit_error_details(details)
         elif exc.details:
             _emit_error_details(exc.details)
         return 2
@@ -3089,6 +3584,7 @@ __all__ = [
     "add_task", "cancel_requirement", "capture_requirement", "feature_projection", "initialize", "load", "main",
     "mark_requirement_ready", "migrate_feature_branch", "next_action", "product_projection", "readyqueue",
     "record_release", "retract_release",
-    "record_review", "record_validation", "revise_requirement", "set_task_status", "start_feature", "state_path", "status",
+    "record_review", "record_validation", "revise_requirement", "revise_task_dependencies",
+    "set_task_status", "start_feature", "state_path", "status",
     "verify_acceptance",
 ]

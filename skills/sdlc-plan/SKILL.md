@@ -92,7 +92,10 @@ Feature 特有发现留在工程上下文，产品行为更新产品上下文；
    图与正文共同属于当前有效方案。
 5. 在 orchestrated mode 请求 `start-feature --engineering-context-ref .sdlc-v1/context/<feature-id>.engineering.md`；
    只有独立、不在主 Agent 编排中的 standalone mode 才直接执行 CLI，写入 Requirement、Feature、分支和上下文引用。
-6. 按可独立验证的增量请求 `add-task`；依赖使用 Task ID 明确表示。
+6. 按可独立验证的增量请求 `add-task`；依赖使用 Task ID 明确表示。依赖是传递的：下游 Task 的前置包含整条路径上的上游，
+   只登记直接前置会让已完成的中间节点掩盖未完成的上游。交付过程中确需调整依赖时，按
+   [调整任务依赖与下游复核](../sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)预览影响并带理由应用，
+   不直接编辑 `state.json`，也不为绕过未解决的技术问题删除核心依赖。
 
 ## 规划阶段验收
 
