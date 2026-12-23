@@ -143,9 +143,7 @@ Requirement 恢复为 `validated`。证据写入 Feature 工程上下文或其�
 ## 5. 恢复与交接
 
 - 恢复和交接的加载顺序唯一遵循[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)。
-- 若当前 worktree 与 Feature 登记 branch 不一致，查询仍保持只读；Build 前按
-  [开发分支登记迁移](references/lightweight-runtime.md#51-开发分支登记迁移)核对或受控修正，不能自行 checkout
-  或把登记值当作全局 Git 分支一致性检查。
+- 当前 worktree 与 Feature 登记不一致时先只读核实身份。授权 Task 工作树按[开发分支登记与迁移](references/lightweight-runtime.md#51-开发分支登记迁移)保留集成登记；身份不明时暂停写入，确实移动整个 Feature 才受控迁移。不得自行 checkout 或把登记值当作全局 Git 分支一致性检查。
 - `record-validation` 记录测试时的业务代码 commit；评审和发布始终对应这个实现版本。
 - 引用已验收结论（spec ready、plan、validation、review）前，先运行只读 `verify-acceptance` 机械核对该点
   绑定的 context 内容；`stale` 时暂停引用，按原批准及可证明的委托核对有权责任人，再按适用权限显式重记或补验。用法、三态与恢复唯一见

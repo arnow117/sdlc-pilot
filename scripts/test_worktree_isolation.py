@@ -7,6 +7,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import lifecycle_state
 
 
 class IsolationExamples(unittest.TestCase):
@@ -75,6 +78,7 @@ class IsolationExamples(unittest.TestCase):
         a, b, c = (self.tree(name) for name in ("a", "b", "c"))
         (a / "interface.txt").write_text("v2\n")
         (b / "interface.txt").write_text("alternate\n")
+        (b / "b-owned.txt").write_text("independent B work\n")
         (c / "consumer.txt").write_text("v1\nnew feature\n")
         for tree in (a, b, c):
             self.commit(tree, tree.name)
@@ -90,6 +94,7 @@ class IsolationExamples(unittest.TestCase):
         merge_head = self.git(b, "rev-parse", "--git-path", "MERGE_HEAD").stdout.strip()
         self.assertTrue((b / merge_head).exists())
         self.git(b, "merge", "--abort")
+        self.assertEqual((b / "b-owned.txt").read_text(), "independent B work\n")
         self.assertFalse(self.git(b, "ls-files", "-u").stdout)
         self.assertEqual(
             self.git(self.repo, "rev-parse", "HEAD").stdout.strip(), integrated
@@ -153,9 +158,76 @@ class IsolationExamples(unittest.TestCase):
         )
         self.git(self.repo, "merge", "--ff-only", "b")
         self.assertEqual(
+            (self.repo / "b-owned.txt").read_text(), "independent B work\n"
+        )
+        self.assertEqual(
             (self.repo / "interface.txt").read_text().strip(),
             (self.repo / "consumer.txt").read_text().splitlines()[0],
         )
+
+    def test_uncommitted_feature_uses_authoritative_projection(self):
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        }
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        with mock.patch.dict(os.environ, env, clear=True):
+            lifecycle_state.initialize(self.repo)
+            context = self.repo / ".sdlc-v1" / "context"
+            context.mkdir(parents=True, exist_ok=True)
+            product_ref = ".sdlc-v1/context/product.md"
+            engineering_ref = ".sdlc-v1/context/engineering.md"
+            (self.repo / product_ref).write_text("# Accepted product\n")
+            lifecycle_state.capture_requirement(
+                repo=self.repo,
+                requirement_id="REQ-fixture",
+                title="Fixture",
+                product_context_ref=product_ref,
+            )
+            lifecycle_state.mark_requirement_ready(
+                repo=self.repo, requirement_id="REQ-fixture"
+            )
+            self.commit(self.repo, "accepted requirement")
+            self.base = self.git(self.repo, "rev-parse", "HEAD").stdout.strip()
+            (self.repo / engineering_ref).write_text("# Current engineering plan\n")
+            branch = self.git(self.repo, "branch", "--show-current").stdout.strip()
+            lifecycle_state.start_feature(
+                repo=self.repo,
+                requirement_id="REQ-fixture",
+                feature_id="FEAT-fixture",
+                branch=branch,
+                engineering_context_ref=engineering_ref,
+            )
+            for task in ("T01", "T02"):
+                lifecycle_state.add_task(
+                    repo=self.repo,
+                    feature_id="FEAT-fixture",
+                    task_id=task,
+                    title=task,
+                )
+            formal_before = (self.repo / ".sdlc-v1/state.json").read_bytes()
+            projection = lifecycle_state.feature_projection(
+                repo=self.repo, feature_id="FEAT-fixture"
+            )
+            self.assertEqual(set(projection["feature"]["tasks"]), {"T01", "T02"})
+            task_tree = self.tree("task-copy")
+            with self.assertRaises(lifecycle_state.LifecycleStateError):
+                lifecycle_state.feature_projection(
+                    repo=task_tree, feature_id="FEAT-fixture"
+                )
+            self.assertFalse((task_tree / engineering_ref).exists())
+            self.assertEqual(
+                (self.repo / engineering_ref).read_text(),
+                "# Current engineering plan\n",
+            )
+            self.assertEqual(projection["feature"]["branch"], branch)
+            self.assertEqual(
+                (self.repo / ".sdlc-v1/state.json").read_bytes(), formal_before
+            )
+            stale_state = json.loads((task_tree / ".sdlc-v1/state.json").read_text())
+            self.assertNotIn("FEAT-fixture", stale_state["features"])
+            self.assertFalse(self.git(task_tree, "status", "--porcelain").stdout)
 
     def test_rebuild_dependency_and_raw_digest(self):
         archive = self.repo / "dependency.bin"

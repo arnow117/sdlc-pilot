@@ -249,10 +249,10 @@
           "id": "T01",
           "status": "done",
           "title": "落实同一 Feature 的 worktree 隔离、集成与恢复",
-          "updated_at": "2026-12-23T11:29:44Z"
+          "updated_at": "2026-12-23T11:40:07Z"
         }
       },
-      "updated_at": "2026-12-23T11:29:44Z",
+      "updated_at": "2026-12-23T11:40:07Z",
       "validation": {
         "at": null,
         "command": null,
@@ -547,7 +547,7 @@
       "product_context_ref": ".sdlc-v1/context/REQ-parallel-task-isolation.product.md",
       "status": "in_delivery",
       "title": "同一需求多任务并行开发的目录隔离与合并验证",
-      "updated_at": "2026-12-23T11:29:44Z"
+      "updated_at": "2026-12-23T11:40:07Z"
     },
     "REQ-security-scan": {
       "acceptance": {

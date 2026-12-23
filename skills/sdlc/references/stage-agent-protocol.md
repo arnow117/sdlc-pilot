@@ -239,6 +239,21 @@ Every child receives a complete current brief. Use
 [`templates/TASK.md`](templates/TASK.md) as a message shape when useful; it is an
 optional prompt template, never a stored task card or another progress record.
 
+For an isolated Task, the main Agent reads the latest projection and current product
+and engineering contexts at the sole authoritative integration root. The complete
+brief binds that root, registered integration branch, Feature and Task IDs, accepted
+commit, source references and necessary verified read-only excerpts when those inputs
+are uncommitted or unavailable in the Task copy. Bind the actual Task checkout and
+branch when known, or the expected host isolation allocation when the host assigns
+them only after dispatch. Before writing, the implementer verifies and reports the
+actual root, branch and HEAD against the allocation and current handoff. Do not invent
+an unknown path. Do not inject state or context into the copy, commit them merely to
+make dispatch possible, or borrow uncommitted code dependencies. Normal explicitly
+authorized commits retain their existing rules. If identity or required inputs cannot
+be matched or remain unclear, stop the affected work. On recovery the main Agent
+rechecks the authoritative root and supplies a current handoff. The main Agent alone
+updates formal progress.
+
 Before preparing resources for an applicable check, direct execution and ordinary
 or nested delegation follow the [verification resource lifecycle](#verification-resource-lifecycle).
 Convey its applicable ownership, capacity, reuse and cleanup facts through existing

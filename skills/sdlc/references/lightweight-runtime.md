@@ -129,8 +129,9 @@ Task 仍为 `done` 时，`next` 仍是 validate，用于补充证据或解决环
 
 ### 5.1 开发分支登记迁移
 
-Feature 的 `branch` 是协作登记，不是 checkout 指令。登记与实际开发 worktree 不一致时，主 Agent 或独立维护者先让同一
-Feature 的活动写入者交接或停止。正常可写布局按[正文写入条件](#生命周期正文写入条件)检查后，在该 Feature 工程上下文的
+Feature 的 `branch` 是集成开发位置的协作登记，不是 checkout 指令。授权的隔离 Task 工作树核对正式集成根、登记分支、任务身份、落点和基线后保留登记，不迁移整个 Feature。身份不明时只读核实并暂停相关写入。
+
+确实移动整个 Feature 的开发位置时，主 Agent 或独立维护者先让同一 Feature 的活动写入者交接或停止。正常可写布局按[正文写入条件](#生命周期正文写入条件)检查后，在该 Feature 工程上下文的
 实施决定/证据中预先保存迁移决定、完整参数、原因和预期 HEAD；随后才可在实际目标 worktree 执行：
 
 ```bash
@@ -167,7 +168,7 @@ state 和工程上下文身份均已核实，先在既有外部交接证据中�
 | 执行用途 | 分支与版本如何核对 |
 |---|---|
 | 只读查询/恢复定位 | 读取 state 和上下文；当前分支不同或 detached 不阻止查询，也不自动迁移。 |
-| 开发/Build | 登记 branch 表示本 Feature 的开发位置；核对实际 root、branch、HEAD，必要时交接并显式迁移后再派工。 |
+| 开发/Build | 登记 branch 表示 Feature 集成位置。授权 Task 工作树核对身份并保留登记。确实移动整个 Feature 时交接并显式迁移后再派工。 |
 | 发布目标 | 是声明的源码分发或部署目标；目标分支可以不同于开发分支，按 validation commit、代码差异和 smoke/观测要求验收，不为发布统一改历史 branch。 |
 | detached 验证/评审环境 | 使用明确的实现 commit，继续满足 tracked/clean-worktree 等既有条件；不把 detached 当成待登记的开发分支。 |
 

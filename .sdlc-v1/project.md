@@ -46,7 +46,7 @@ commands:
   release_build: "none"
 ```
 
-`validate-skills` 检查结构、引用和协议文本，并运行八组标准库 Python 测试（lifecycle、backlog、共享场景、contrast、Hallmark catalog、vibe test 核心、vibe host、安全依赖探针）；测试数量随代码变化，以 [`docs/testing.md`](../docs/testing.md) 的分组说明和实际运行输出为准。在当前 HEAD 与工作树上实测该命令通过。`test_live.py` 是本地长轮询集成测试，会在脚本所在目录写反馈与历史文件，必须先整体复制 `web-review/` 到临时目录再运行副本。
+`validate-skills` 检查结构、引用和协议文本，并运行标准库 Python 测试。具体测试分组和场景见 [测试索引](../docs/testing.md)，执行结果以本次命令输出为准。`test_live.py` 是本地长轮询集成测试，会在脚本所在目录写反馈与历史文件，必须先整体复制 `web-review/` 到临时目录再运行副本。
 
 ## 验证工具、测试资产、产物归档与准备缺口
 
