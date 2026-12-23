@@ -459,6 +459,7 @@ class TaskReadinessExamples(GitFixture):
         self.assertEqual((a / "interface.txt").read_text(), "v2\n")
         self.git(self.repo, "merge", "--ff-only", "task-a")
         integrated = self.git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual((self.repo / "interface.txt").read_text(), "v2\n")
         self._status("T-A", "done")
 
         # B 在既有基线上开工，D 仍在旧基线上并行推进。
@@ -522,19 +523,27 @@ class TaskReadinessExamples(GitFixture):
         self.assertEqual(caught.exception.details["unmet_dependencies"], ["T-D"])
         self.assertEqual(self._task("T-B")["status"], "todo")
 
-        # D 合入并完成后，B 按新基线继续，在途现场保留。
+        # D 的写者先同步已接受的 A，在待合分支核对接口与产物。
         (d / "d-product.txt").write_text("D artifact\n")
         self.commit(d, "D implementation")
-        self.git(self.repo, "merge", "--no-ff", "-m", "integrate D", "task-d")
+        self.assertEqual((d / "interface.txt").read_text(), "v1\n")
+        self.git(d, "merge", "--no-edit", integrated)
+        self.git(d, "merge-base", "--is-ancestor", integrated, "HEAD")
+        self.assertEqual((d / "interface.txt").read_text(), "v2\n")
+        self.assertEqual((d / "d-product.txt").read_text(), "D artifact\n")
+
+        # 只集成已验证的 D，再由 B 同步，保留原现场。
+        self.git(self.repo, "merge", "--ff-only", "task-d")
         new_baseline = self.git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self.assertEqual((self.repo / "interface.txt").read_text(), "v2\n")
         self.assertEqual((self.repo / "d-product.txt").read_text(), "D artifact\n")
         self._status("T-D", "done")
         self.git(b, "merge", "--ff-only", new_baseline)
-        self._status("T-B", "in_progress")
-        self.assertEqual(self._task("T-B")["status"], "in_progress")
         self.assertEqual((b / "d-product.txt").read_text(), "D artifact\n")
         self.assertEqual((b / "interface.txt").read_text(), "v2\n")
         self.assertEqual((b / "b-inflight.txt").read_text(), "B work in progress\n")
+        self._status("T-B", "in_progress")
+        self.assertEqual(self._task("T-B")["status"], "in_progress")
 
 
 if __name__ == "__main__":

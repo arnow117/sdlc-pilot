@@ -564,10 +564,10 @@
           "id": "T01",
           "status": "done",
           "title": "将就绪判断贯通到日常派工与交付",
-          "updated_at": "2026-12-23T15:39:20Z"
+          "updated_at": "2026-12-23T15:46:53Z"
         }
       },
-      "updated_at": "2026-12-23T15:39:20Z",
+      "updated_at": "2026-12-23T15:46:53Z",
       "validation": {
         "at": null,
         "command": null,
@@ -790,7 +790,7 @@
       "product_context_ref": ".sdlc-v1/context/REQ-task-readiness.product.md",
       "status": "in_delivery",
       "title": "任务交回时重评就绪工作",
-      "updated_at": "2026-12-23T15:39:20Z"
+      "updated_at": "2026-12-23T15:46:53Z"
     }
   },
   "state_format": "sdlc-lightweight-state-v1",
