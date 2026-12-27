@@ -1100,7 +1100,9 @@ def _component_staged_diff(
     ).returncode
 
 
-def _component_path_children(paths: set[PurePosixPath]) -> dict[PurePosixPath, dict[str, str]]:
+def _component_path_children(
+    paths: set[PurePosixPath], *, alias_error: str,
+) -> dict[PurePosixPath, dict[str, str]]:
     """Map each selected parent to the exact spellings that may be traversed below it."""
     children: dict[PurePosixPath, dict[str, str]] = {}
     for path in paths:
@@ -1110,13 +1112,14 @@ def _component_path_children(paths: set[PurePosixPath]) -> dict[PurePosixPath, d
             names = children.setdefault(entry.parent, {})
             spelling = names.setdefault(entry.name.casefold(), entry.name)
             if spelling != entry.name:
-                raise LifecycleStateError("branch-migration-component-path-ambiguous")
+                raise LifecycleStateError(alias_error)
     # Visit each directory before its children when checking Git and the filesystem.
     return dict(sorted(children.items(), key=lambda item: (len(item[0].parts), item[0])))
 
 
 def _component_head_entries(
-    worktree: Path, head: str, children: Mapping[PurePosixPath, dict[str, str]],
+    head: str, children: Mapping[PurePosixPath, dict[str, str]], *,
+    read_tree: Callable[[str], str], alias_error: str, entry_error: str,
 ) -> set[str]:
     trees = {PurePosixPath("."): head}
     expected: set[str] = set()
@@ -1125,16 +1128,13 @@ def _component_head_entries(
         if tree is None:
             continue
         # Literal pathspecs hide aliases. List this level and only descend into selected directories.
-        result = _git(worktree, "--no-replace-objects", "ls-tree", "-z", tree)
-        if result.returncode:
-            raise LifecycleStateError("branch-migration-cannot-check-component-index")
-        for entry in result.stdout.split("\0")[:-1]:
+        for entry in read_tree(tree).split("\0")[:-1]:
             metadata, _, name = entry.partition("\t")
             spelling = names.get(name.casefold())
             if spelling is None:
                 continue
             if spelling != name:
-                raise LifecycleStateError("branch-migration-component-path-ambiguous")
+                raise LifecycleStateError(alias_error)
             mode, kind, oid = metadata.split()
             path = parent / name
             if path in children and kind == "tree":
@@ -1142,8 +1142,30 @@ def _component_head_entries(
             elif path not in children and kind == "blob" and mode in {"100644", "100755"}:
                 expected.add(f"{mode} {oid} 0\t{path.as_posix()}")
             else:
-                raise LifecycleStateError("branch-migration-invalid-component-tree-entry")
+                raise LifecycleStateError(entry_error)
     return expected
+
+
+def _component_index_entries(
+    listing: str, paths: set[PurePosixPath], children: Mapping[PurePosixPath, dict[str, str]], *,
+    alias_error: str, include_parent_entries: bool = False,
+) -> set[str]:
+    observed = set()
+    root_names = children[PurePosixPath(".")]
+    for entry in listing.split("\0")[:-1]:
+        name = entry.partition("\t")[2]
+        if name.partition("/")[0].casefold() not in root_names:
+            continue
+        path = PurePosixPath(name)
+        if include_parent_entries and path in children:
+            observed.add(entry)
+        for part in (path, *path.parents):
+            spelling = children.get(part.parent, {}).get(part.name.casefold())
+            if spelling is not None and spelling != part.name:
+                raise LifecycleStateError(alias_error)
+            if part in paths:
+                observed.add(entry)
+    return observed
 
 
 def _component_migration_files(
@@ -1153,25 +1175,24 @@ def _component_migration_files(
     prefix = PurePosixPath(root.relative_to(worktree).as_posix())
     refs = (f"{STATE_DIRECTORY}/{STATE_FILENAME}", product, engineering)
     paths = {prefix / ref for ref in refs}
-    children = _component_path_children(paths)
-    expected = _component_head_entries(worktree, head, children)
+    alias_error = "branch-migration-component-path-ambiguous"
+    children = _component_path_children(paths, alias_error=alias_error)
+
+    def read_tree(tree: str) -> str:
+        result = _git(worktree, "--no-replace-objects", "ls-tree", "-z", tree)
+        if result.returncode:
+            raise LifecycleStateError("branch-migration-cannot-check-component-index")
+        return result.stdout
+
+    expected = _component_head_entries(
+        head, children, read_tree=read_tree, alias_error=alias_error,
+        entry_error="branch-migration-invalid-component-tree-entry",
+    )
     index = _git(worktree, "--no-replace-objects", "ls-files", "--stage", "-z")
     if index.returncode:
         raise LifecycleStateError("branch-migration-cannot-check-component-index")
 
-    observed = set()
-    root_names = children[PurePosixPath(".")]
-    for entry in index.stdout.split("\0")[:-1]:
-        name = entry.partition("\t")[2]
-        if name.partition("/")[0].casefold() not in root_names:
-            continue
-        path = PurePosixPath(name)
-        for part in (path, *path.parents):
-            spelling = children.get(part.parent, {}).get(part.name.casefold())
-            if spelling is not None and spelling != part.name:
-                raise LifecycleStateError("branch-migration-component-path-ambiguous")
-            if part in paths:
-                observed.add(entry)
+    observed = _component_index_entries(index.stdout, paths, children, alias_error=alias_error)
     if len(expected) != len(paths) or observed != expected:
         raise LifecycleStateError("branch-migration-component-files-must-be-tracked-and-unstaged")
     staged = _component_staged_diff(worktree, head, {path.as_posix() for path in paths})
@@ -2007,6 +2028,24 @@ def _import_git(root: Path, *args: str) -> str:
     return result.stdout
 
 
+def _import_disk_paths(root: Path, children: Mapping[PurePosixPath, dict[str, str]]) -> None:
+    # A target parent may not exist yet. Walk only the selected paths that are present.
+    directories = {PurePosixPath(".")}
+    for parent, names in children.items():
+        if parent not in directories:
+            continue
+        for name in os.listdir(root / parent):
+            spelling = names.get(name.casefold())
+            if spelling is None:
+                continue
+            path = parent / spelling
+            is_directory = path in children
+            _import_check(name == spelling, "directory-alias" if is_directory else "unsafe-file")
+            if is_directory:
+                _import_check(stat.S_ISDIR((root / path).lstat().st_mode), "unsafe-directory")
+                directories.add(path)
+
+
 def _import_checkout(root: Path, branch: str, head: str, refs: Mapping[str, str], *, source: bool) -> dict:
     # Verify the commit locally before the shared checkout check dereferences HEAD.
     _import_check(_import_git(root, "rev-parse", "--verify", "HEAD^{commit}").strip() == head, "head-mismatch")
@@ -2030,32 +2069,25 @@ def _import_checkout(root: Path, branch: str, head: str, refs: Mapping[str, str]
     identity.update(common=str(common), component=str(prefix),
                     directories=[_import_directory(path) for path in directories],
                     index_file=_import_read(git_dir / "index")[1])
-    state = str(prefix / STATE_DIRECTORY / STATE_FILENAME)
-    paths = {state, *(str(prefix / ref) for ref in refs)}
-    # Include case aliases and descendants. A staged deletion must still be visible in HEAD.
-    # A literal pathspec would hide case aliases of the component or state directory.
-    tree = _import_git(top, "ls-tree", "-r", "-t", "-z", head)
+    prefix_path = PurePosixPath(prefix.as_posix())
+    state = prefix_path / STATE_DIRECTORY / STATE_FILENAME
+    paths = {state, *(prefix_path / ref for ref in refs)}
+    tree_conflict = "import-feature-tree-conflict"
+    children = _component_path_children(paths, alias_error=tree_conflict)
+    expected = _component_head_entries(
+        head, children, read_tree=lambda tree: _import_git(top, "ls-tree", "-z", tree),
+        alias_error=tree_conflict, entry_error=tree_conflict,
+    )
+    _import_check(source or all(item.endswith("\t" + state.as_posix()) for item in expected), "tree-conflict")
     index = _import_git(top, "ls-files", "--stage", "-z")
-    folded = {path.casefold() for path in paths}
-
-    def relevant(name: str) -> bool:
-        candidate = name.casefold()
-        return any(candidate == path or candidate.startswith(path + "/") or path.startswith(candidate + "/")
-                   for path in folded)
-
-    expected = set()
-    for entry in tree.split("\0")[:-1]:
-        metadata, _, name = entry.partition("\t")
-        mode, kind, oid = metadata.split()
-        if not relevant(name) or (kind == "tree" and name.casefold() not in folded):
-            continue
-        _import_check(name in paths and (source or name == state)
-                      and mode in {"100644", "100755"} and kind == "blob", "tree-conflict")
-        expected.add(f"{mode} {oid} 0\t{name}")
-    _import_check(any(item.endswith("\t" + state) for item in expected)
-                  and {e for e in index.split("\0")[:-1] if relevant(e.partition("\t")[2])} == expected,
+    observed = _component_index_entries(
+        index, paths, children, alias_error="import-feature-index-conflict", include_parent_entries=True,
+    )
+    _import_check(any(item.endswith("\t" + state.as_posix()) for item in expected) and observed == expected,
                   "index-conflict")
-    _import_check(_component_staged_diff(top, head, paths, git_options=("--no-lazy-fetch",)) == 0, "index-conflict")
+    staged = _component_staged_diff(top, head, {path.as_posix() for path in paths}, git_options=("--no-lazy-fetch",))
+    _import_check(staged == 0, "index-conflict")
+    _import_disk_paths(top, children)
     return identity
 
 
@@ -2086,6 +2118,8 @@ class _FeatureImport:
             engineering: "engineering.md",
             checkpoint: "checkpoint.md",
         }
+        paths = {PurePosixPath(ref) for ref in (self.state, *self.documents)}
+        self.path_children = _component_path_children(paths, alias_error="import-feature-tree-conflict")
 
     def stage_path(self, ref: str) -> Path:
         return self.directory / self.staged_names[ref]
@@ -2147,6 +2181,7 @@ class _FeatureImport:
         return (json.dumps(_validate_state(merged), indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()
 
     def check_directories(self) -> None:
+        _import_disk_paths(self.target, self.path_children)
         for ref in self.documents:
             parent = (self.target / ref).parent
             if os.path.lexists(parent):

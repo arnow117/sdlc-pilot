@@ -992,6 +992,104 @@ for path in sys.argv[1:]:
         self.reject(target_head=test_support.git(self.linked, "rev-parse", "HEAD").stdout.strip())
         self.assertFalse(self.receipt.exists())
 
+    def assert_cli_rejects_git_parent_alias(self, *, side: str, in_head: bool, parent_name: str) -> None:
+        worktree = self.repo if side == "source" else self.linked
+        alias = (self.component / ".sdlc-v1" / parent_name / "not-selected.md").as_posix()
+        blob = test_support.git(worktree, "rev-parse", "HEAD:README.md").stdout.strip()
+        test_support.git(worktree, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo",
+                         "100644", blob, alias)
+        command = self.cli.copy()
+        if in_head:
+            test_support.git(worktree, "commit", "-m", "track a differently spelled parent")
+            test_support.git(worktree, "update-index", "--force-remove", "--", alias)
+            command[command.index(f"--{side}-head") + 1] = test_support.git(
+                worktree, "rev-parse", "HEAD",
+            ).stdout.strip()
+        index = test_support.git(worktree, "ls-files", "-z").stdout.split("\0")
+        tree = test_support.git(worktree, "ls-tree", "-r", "--name-only", "-z", "HEAD").stdout.split("\0")
+        self.assertEqual(alias in index, not in_head)
+        self.assertEqual(alias in tree, in_head)
+        self.assertFalse((worktree / alias).exists())
+        existing = self.target / ".sdlc-v1/context/existing.md"
+        conflict = "tree-conflict" if in_head else "index-conflict"
+        self.assert_cli_rejection(command, "import-feature-" + conflict, extra_paths=(existing,))
+
+    def test_cli_rejects_source_parent_alias_only_in_head(self) -> None:
+        self.assert_cli_rejects_git_parent_alias(side="source", in_head=True, parent_name="Context")
+
+    def test_cli_rejects_source_parent_alias_only_in_index(self) -> None:
+        self.assert_cli_rejects_git_parent_alias(side="source", in_head=False, parent_name="Context")
+
+    def test_cli_rejects_target_parent_alias_only_in_head(self) -> None:
+        self.assert_cli_rejects_git_parent_alias(side="target", in_head=True, parent_name="Context")
+
+    def test_cli_rejects_target_absent_parent_alias_only_in_index(self) -> None:
+        self.assertFalse((self.target / ".sdlc-v1/checkpoints").exists())
+        self.assert_cli_rejects_git_parent_alias(side="target", in_head=False, parent_name="Checkpoints")
+
+    def disk_alias_command(self, canonical: Path) -> tuple[list[str], tuple[Path, ...]]:
+        alias = canonical.with_name(canonical.name.swapcase())
+        if not alias.exists():
+            if canonical.is_dir():
+                alias.mkdir()
+                alias /= "not-selected.md"
+            alias.write_bytes(b"untracked alternate entry\n")
+            return self.cli, (alias,)
+
+        # On an insensitive filesystem the two directory entries cannot coexist.
+        # Supply the second name at the directory-listing boundary of the real CLI.
+        launcher = """
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import lifecycle_state
+
+listdir = os.listdir
+parent = Path(sys.argv[2])
+alias = sys.argv[3]
+
+def list_with_alias(path):
+    entries = listdir(path)
+    if isinstance(path, (str, os.PathLike)) and Path(path) == parent:
+        return [*entries, alias]
+    return entries
+
+os.listdir = list_with_alias
+raise SystemExit(lifecycle_state.main(sys.argv[4:]))
+"""
+        command = [sys.executable, "-B", "-c", launcher, str(HERE), str(alias.parent), alias.name, *self.args]
+        return command, ()
+
+    def test_cli_rejects_untracked_source_file_case_alias(self) -> None:
+        command, extra = self.disk_alias_command(self.source / self.refs[0])
+        self.assert_cli_rejection(command, "import-feature-unsafe-file", extra_paths=extra)
+
+    def test_cli_rejects_untracked_target_directory_case_alias(self) -> None:
+        context = self.target / ".sdlc-v1/context"
+        command, extra = self.disk_alias_command(context)
+        self.assert_cli_rejection(command, "import-feature-directory-alias", extra_paths=(*extra, context / "existing.md"))
+
+    def test_cli_allows_unrelated_paths_in_both_components(self) -> None:
+        paths = []
+        for worktree, side in ((self.repo, "source"), (self.linked, "target")):
+            relative = self.component / ".sdlc-v1/Context-notes/other.md"
+            path = worktree / relative
+            path.parent.mkdir()
+            path.write_bytes(f"{side} notes\n".encode())
+            test_support.git(worktree, "--literal-pathspecs", "add", "--", relative.as_posix())
+            test_support.git(worktree, "commit", "-m", "track unrelated notes")
+            head = test_support.git(worktree, "rev-parse", "HEAD").stdout.strip()
+            self.cli[self.cli.index(f"--{side}-head") + 1] = head
+            paths.append(path)
+        self.assertFalse((self.target / ".sdlc-v1/checkpoints").exists())
+        result = subprocess.run(self.cli, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([path.read_bytes() for path in paths], [b"source notes\n", b"target notes\n"])
+        for ref in self.refs:
+            self.assertEqual((self.target / ref).read_bytes(), (self.source / ref).read_bytes())
+
     def test_record_and_binding_conflicts(self):
         target = lifecycle_state.load(self.target)
         existing = target["requirements"]["REQ-existing"]
@@ -1174,11 +1272,52 @@ for path in sys.argv[1:]:
         self.reject(*self.resume())
         self.assertTrue((self.receipt / "state.json").exists())
 
+    def test_import_rechecks_parent_spelling_before_replacing_state(self) -> None:
+        publish = lifecycle_state._FeatureImport.publish
+        listdir = os.listdir
+        context = self.target / ".sdlc-v1/context"
+        checked = False
+
+        def list_with_alias(path):
+            entries = listdir(path)
+            if checked and isinstance(path, (str, os.PathLike)) and Path(path) == context.parent:
+                return [*entries, context.name.swapcase()]
+            return entries
+
+        def add_alias_after_publication(operation, receipt):
+            nonlocal checked
+            publish(operation, receipt)
+            checked = True
+
+        paths = [*self.protected_paths(), self.target / self.state]
+        before = {path: path.read_bytes() for path in paths}
+        with mock.patch.object(lifecycle_state._FeatureImport, "publish", add_alias_after_publication), \
+                mock.patch.object(os, "listdir", side_effect=list_with_alias):
+            code, error = self.invoke()
+        self.assertTrue(checked)
+        self.assertEqual(code, 2, error)
+        self.assertIn("lifecycle-state-error: import-feature-directory-alias", error)
+        self.assertEqual(before, {path: path.read_bytes() for path in paths})
+        self.assertTrue((self.receipt / "state.json").is_file())
+
     def test_resume_rejects_drift_before_publishing_more(self):
         self.interrupt_link(1)
         (self.source / self.refs[0]).write_text("drift")
         self.reject(*self.resume())
         self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_cli_resume_rejects_new_source_alias_before_publishing_more(self) -> None:
+        self.interrupt_link(1)
+        command, extra = self.disk_alias_command(self.source / self.refs[0])
+        paths = [*self.protected_paths(), self.target / self.state, self.target / self.refs[0],
+                 *self.receipt.iterdir(), *extra]
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}
+        result = subprocess.run([*command, *self.resume()], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("lifecycle-state-error: import-feature-unsafe-file", result.stderr)
+        self.assertEqual(before, {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths})
+        for ref in self.refs[1:]:
+            self.assertFalse((self.target / ref).exists())
 
     def test_rejects_other_repository_and_component(self):
         other = self.base / "other"
