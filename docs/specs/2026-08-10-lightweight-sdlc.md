@@ -109,6 +109,7 @@ Task:    todo ↔ in_progress → done
 
 - `start-feature` 把一个 ready Requirement 绑定到实际开发分支和已有的 `.sdlc-v1/context/*.md` 工程上下文；
 - `discover` 只读列出工作树内的状态归属并按完整 ID 定位；普通写入和初始化只允许唯一健康的工作树根。旧组件与混合布局保留显式只读查询和原有显式维护契约；未结清仓库迁移阻断所有写入。操作与联合验收见[仓库发现与归属定位](../../skills/sdlc/references/lightweight-runtime.md#仓库发现与归属定位)。
+- [`import-feature`](../../skills/sdlc/references/lightweight-runtime.md#52-从同仓另一工作树导入单项) 在同仓不同工作树间复制一对在研登记和三份原文，只改变副本分支。回执用于核对同一次操作，进度仍以目标 state 为准。
 - `migrate-feature-branch` 在实际开发 worktree 已变化时受控修正未关闭 Feature 的 branch 登记；完整身份、审计、
   写入与恢复约束以 [`lightweight-runtime.md`](../../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移) 为准。
 - `add-task` / `set-task-status` 维护实现任务与依赖；
@@ -190,6 +191,7 @@ state 是普通 JSON。如果两条分支修改不同记录但产生文本冲突
 再和相关代码/文档一起 commit。这样 Git 历史保持有意义，而不是充满机械状态事件。
 
 实际开发 branch 与 Feature 登记不一致时，先由主 Agent 交接同一 Feature 的活动写入者，按布局将决定和参数保存在工程上下文或既有外部交接证据，
+用 `--repo` 选定唯一状态根（Git 顶层或其下已跟踪的组件），分支、HEAD 和回执中的 `repo_root` 取自实际工作树顶层，
 再按[开发分支登记迁移](../../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)受控更新登记。它不 checkout
 代码、不重置交付证据，也不把 branch 一致性施加到只读查询或现有 validation/review/release。
 

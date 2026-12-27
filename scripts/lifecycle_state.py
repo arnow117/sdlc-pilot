@@ -9,7 +9,7 @@ ledger, hash chain, journal, compatibility runtime, or automatic Git action.
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager, ExitStack
 from copy import deepcopy
 from datetime import datetime, timezone
 import fcntl
@@ -1016,6 +1016,16 @@ def _require_explicit_local_branch(root: Path, branch: str) -> str:
     return f"refs/heads/{branch}"
 
 
+def _migration_git_paths(directory: Path) -> tuple[str, str, str]:
+    result = _git(
+        directory, "rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-path", "index", "--git-common-dir",
+    )
+    paths = result.stdout.splitlines()
+    if result.returncode or len(paths) != 3 or not all(Path(path).is_absolute() for path in paths):
+        raise LifecycleStateError("branch-migration-cannot-check-git-paths")
+    return paths[0], paths[1], paths[2]
+
+
 def _current_branch_migration_identity(
     root: Path, *, branch: str, expected_head: str,
 ) -> dict[str, str]:
@@ -1023,9 +1033,19 @@ def _current_branch_migration_identity(
     actual_root = _git(root, "rev-parse", "--show-toplevel")
     if actual_root.returncode != 0 or not actual_root.stdout.strip():
         raise LifecycleStateError("branch-migration-requires-git-worktree")
-    canonical_root = Path(actual_root.stdout.strip()).resolve()
-    if canonical_root != root:
+    canonical_root = Path(actual_root.stdout.removesuffix("\n")).resolve()
+    if canonical_root != root and canonical_root not in root.parents:
         raise LifecycleStateError("branch-migration-repository-root-mismatch")
+
+    # A nested Git directory can set core.worktree to the enclosing checkout.
+    # The component's ref and the top-level index must belong to one checkout.
+    checkout = {}
+    if root != canonical_root:
+        git_dir, index, common = _migration_git_paths(root)
+        if (git_dir, index, common) != _migration_git_paths(canonical_root):
+            raise LifecycleStateError("branch-migration-repository-root-mismatch")
+        _verify_component_git_layout(canonical_root, Path(git_dir), Path(index), Path(common))
+        checkout = {"git_dir": git_dir, "index": index, "common": common}
 
     expected_ref = _require_explicit_local_branch(root, branch)
     symbolic_head = _git(root, "symbolic-ref", "--quiet", "HEAD")
@@ -1040,7 +1060,77 @@ def _current_branch_migration_identity(
     actual_head = head.stdout.strip()
     if actual_head != expected_head:
         raise LifecycleStateError("branch-migration-head-mismatch")
-    return {"head": actual_head, "repo_root": str(canonical_root)}
+    return {"head": actual_head, "repo_root": str(canonical_root), **checkout}
+
+
+def _migration_path_identity(supplied: Path, root: Path, worktree: Path) -> tuple[int, int]:
+    """Check the original spelling before trusting a resolved component path."""
+    if _repo_root(supplied) != root:
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
+    if ".." in supplied.parts and (root != worktree or any(p.is_symlink() for p in supplied.parents)):
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
+    current = supplied
+    for _ in root.relative_to(worktree).parts:
+        if current.is_symlink():
+            raise LifecycleStateError("branch-migration-component-cannot-be-symlink")
+        current = current.parent
+    # Preserve external aliases to the top level, but never redirect a
+    # component inside the checkout to the top-level state.
+    if current.is_symlink() and (root != worktree or current.parent.resolve().is_relative_to(worktree)):
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
+    if _repo_root(current) != worktree:
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
+    if root != worktree and not _state_file(root, require_exists=False).is_file():
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
+    try:
+        info = root.stat()
+    except OSError as exc:
+        raise LifecycleStateError("branch-migration-cannot-stat-root") from exc
+    return info.st_dev, info.st_ino
+
+
+def _component_staged_diff(
+    worktree: Path, head: str, paths: set[str], *, git_options: Sequence[str] = (),
+) -> int:
+    # An intent-to-add placeholder can match an empty blob's mode, OID, and stage.
+    return _git(
+        worktree, "--no-optional-locks", "--no-replace-objects", "--literal-pathspecs",
+        "-c", "core.fsmonitor=false", *git_options,
+        "diff", "--cached", "--ita-invisible-in-index", "--quiet", "--no-ext-diff", head, "--", *sorted(paths),
+    ).returncode
+
+
+def _component_migration_files(
+    worktree: Path, root: Path, head: str, product: str, engineering: str,
+) -> dict[str, tuple[int, int, int, int]]:
+    """Require exact stage-zero regular blobs identical to HEAD, allowing unstaged edits."""
+    prefix = root.relative_to(worktree)
+    refs = (f"{STATE_DIRECTORY}/{STATE_FILENAME}", product, engineering)
+    paths = {(prefix / ref).as_posix() for ref in refs}
+    index = _git(worktree, "--no-replace-objects", "--literal-pathspecs", "ls-files", "--stage", "-z", "--", *sorted(paths))
+    tree = _git(worktree, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", head, "--", *sorted(paths))
+    if index.returncode or tree.returncode:
+        raise LifecycleStateError("branch-migration-cannot-check-component-index")
+    # Compare the full path as well as the mode and object ID. A pathspec can also match descendants.
+    expected = set()
+    for entry in tree.stdout.split("\0")[:-1]:
+        metadata, _, name = entry.partition("\t")
+        mode, kind, oid = metadata.split()
+        if name not in paths or kind != "blob" or mode not in {"100644", "100755"}:
+            raise LifecycleStateError("branch-migration-invalid-component-tree-entry")
+        expected.add(f"{mode} {oid} 0\t{name}")
+    if len(expected) != len(paths) or set(index.stdout.split("\0")[:-1]) != expected:
+        raise LifecycleStateError("branch-migration-component-files-must-be-tracked-and-unstaged")
+    staged = _component_staged_diff(worktree, head, paths)
+    if staged == 1:
+        raise LifecycleStateError("branch-migration-component-files-must-be-tracked-and-unstaged")
+    if staged != 0:
+        raise LifecycleStateError("branch-migration-cannot-check-component-index")
+
+    _state_file(root, require_exists=True)
+    _require_context_file(root, product, label="product-context")
+    _require_context_file(root, engineering, label="engineering-context")
+    return {ref: _context_file_identity(root, ref) for ref in (product, engineering)}
 
 
 def _require_git_repository(root: Path) -> None:
@@ -1240,6 +1330,7 @@ def _sync_directory(directory: Path) -> None:
 
 def _write_replacement(
     root: Path, path: Path, state: Mapping[str, object], *, expected_identity: tuple[int, int, int, int],
+    before_replace: Callable[[], None] | None = None,
 ) -> None:
     """Atomically replace an unchanged state file while holding its advisory lock."""
     checked = _validate_state(state)
@@ -1255,6 +1346,8 @@ def _write_replacement(
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
+        if before_replace is not None:
+            before_replace()
         if _state_identity(path) != expected_identity:
             raise LifecycleStateError("state-changed-before-replace")
         os.replace(temporary_name, path)
@@ -1315,30 +1408,11 @@ def load(repo: str | os.PathLike[str] = ".") -> dict[str, object]:
 
 
 def _mutate(
-    repo: str | os.PathLike[str], operation: Callable[[dict[str, object], str], dict[str, object]], *,
-    at: str | None, require_normal_layout: bool = True,
+    repo: str | os.PathLike[str], operation: Callable[[dict[str, object], str], dict[str, object]], *, at: str | None,
 ) -> dict[str, object]:
     root = _repo_root(repo)
     with _worktree_locks(root):
-        if require_normal_layout:
-            _require_normal_layout(root, initializing=False)
-        else:
-            # Branch registration can maintain a known mixed layout, but cannot
-            # safely choose a state when markers or their identities are uncertain.
-            candidates, _, unmerged, failures = _discovery_candidates(root)
-            failures.extend({"path": scope, "reason": "state-has-unmerged-index-entries"}
-                            for scope in sorted(unmerged - {"."}))
-            for scope in sorted(candidates - {"."}):
-                try:
-                    component = _discovery_component(root, scope, git_root=root)
-                    _state_file(component, require_exists=True)
-                except LifecycleStateError as exc:
-                    failures.append({"path": scope, "reason": str(exc)})
-            if failures:
-                raise LifecycleStateError("repository-layout-blocks-branch-migration", details={
-                    "root": str(root), "failures": failures,
-                    "hint": "Inspect state paths and resolve uncertain identities first.",
-                })
+        _require_normal_layout(root, initializing=False)
         _ensure_state_can_be_tracked(root)
         with _locked_state(root) as (state, path, identity):
             _reject_staged_state(root)
@@ -1679,9 +1753,10 @@ def start_feature(
     return _mutate(root, operation, at=at)
 
 
-def migrate_feature_branch(
+def _migrate_feature_branch_locked(
     *,
     repo: str | os.PathLike[str] = ".",
+    locked_root: Path,
     feature_id: str,
     expected_branch: str,
     branch: str,
@@ -1695,16 +1770,49 @@ def migrate_feature_branch(
     context. The caller records intent and recovery evidence in that context.
     """
     _reject_git_local_environment_for_branch_migration()
-    root = _repo_root(repo)
+    supplied = Path(repo).absolute()
+    root = locked_root
+    if _repo_root(supplied) != root:
+        raise LifecycleStateError("branch-migration-repository-root-mismatch")
     feature_id = _id(feature_id, label="feature-id")
     expected_branch = _text(expected_branch, label="expected-feature-branch")
     branch = _text(branch, label="feature-branch")
     expected_head = _text(expected_head, label="expected-feature-head")
     reason = _text(reason, label="feature-branch-migration-reason")
     _require_explicit_local_branch(root, branch)
-    _current_branch_migration_identity(root, branch=branch, expected_head=expected_head)
+    initial = _current_branch_migration_identity(root, branch=branch, expected_head=expected_head)
+    worktree = Path(initial["repo_root"])
+    directory = _migration_path_identity(supplied, root, worktree)
 
-    def operation(state: dict[str, object], timestamp: str) -> dict[str, object]:
+    def check_checkout() -> None:
+        _reject_git_local_environment_for_branch_migration()
+        identity = _current_branch_migration_identity(root, branch=branch, expected_head=expected_head)
+        if identity != initial or _migration_path_identity(supplied, root, worktree) != directory:
+            raise LifecycleStateError("branch-migration-identity-changed-during-operation")
+
+    def check_layout() -> None:
+        candidates, _, unmerged, failures = _discovery_candidates(worktree)
+        root_scope = {"."} if root == worktree else set()
+        failures.extend({"path": scope, "reason": "state-has-unmerged-index-entries"}
+                        for scope in sorted(unmerged - root_scope))
+        for scope in sorted(candidates - root_scope):
+            try:
+                component = _discovery_component(worktree, scope, git_root=worktree)
+                _state_file(component, require_exists=True)
+            except LifecycleStateError as exc:
+                failures.append({"path": scope, "reason": str(exc)})
+        if failures:
+            raise LifecycleStateError("repository-layout-blocks-branch-migration", details={
+                "root": str(worktree), "failures": failures,
+                "hint": "Inspect state paths and resolve uncertain identities first.",
+            })
+
+    check_checkout()
+    check_layout()
+    _ensure_state_can_be_tracked(root)
+    with _locked_state(root) as (state, path, identity):
+        timestamp = _timestamp(at, label="operation-at") if at is not None else _now()
+        check_checkout()
         feature = _feature(state, feature_id)
         if feature["status"] in {"released", "cancelled"}:
             raise LifecycleStateError(f"feature-not-open-for-branch-migration:{feature_id}")
@@ -1717,17 +1825,27 @@ def migrate_feature_branch(
         engineering_context_ref = _context_ref(
             str(feature["engineering_context_ref"]), label="feature-engineering-context-ref",
         )
-        _require_context_file(root, engineering_context_ref, label="engineering-context")
-        identity = _current_branch_migration_identity(
-            root, branch=branch, expected_head=expected_head,
-        )
+
+        def check_files() -> dict[str, tuple[int, int, int, int]]:
+            if root == worktree:
+                _reject_staged_state(root)
+                _require_context_file(root, engineering_context_ref, label="engineering-context")
+                return {}
+            requirement = _requirement(state, str(feature["requirement_id"]))
+            product = str(requirement["product_context_ref"])
+            return _component_migration_files(worktree, root, expected_head, product, engineering_context_ref)
+
+        files = check_files()
+
+        def before_replace() -> None:
+            check_checkout()
+            check_layout()
+            if check_files() != files:
+                raise LifecycleStateError("branch-migration-context-changed-during-operation")
+
         feature["branch"] = branch
         feature["updated_at"] = timestamp
-        final_identity = _current_branch_migration_identity(
-            root, branch=branch, expected_head=expected_head,
-        )
-        if final_identity != identity:
-            raise LifecycleStateError("branch-migration-identity-changed-during-operation")
+        _write_replacement(root, path, state, expected_identity=identity, before_replace=before_replace)
         return {
             "operation": "migrate-feature-branch",
             "feature_id": feature_id,
@@ -1735,13 +1853,347 @@ def migrate_feature_branch(
             "old_branch": old_branch,
             "new_branch": branch,
             "reason": reason,
-            "head": final_identity["head"],
-            "repo_root": final_identity["repo_root"],
+            "head": initial["head"],
+            "repo_root": initial["repo_root"],
             "at": timestamp,
             "engineering_context_ref": engineering_context_ref,
         }
 
-    return _mutate(root, operation, at=at, require_normal_layout=False)
+
+
+def migrate_feature_branch(
+    *, repo: str | os.PathLike[str] = ".", feature_id: str, expected_branch: str,
+    branch: str, expected_head: str, reason: str, at: str | None = None,
+) -> dict[str, object]:
+    supplied = Path(repo).absolute()
+    root = _repo_root(supplied)
+    with _worktree_locks(root):
+        return _migrate_feature_branch_locked(
+            repo=supplied, locked_root=root, feature_id=feature_id, expected_branch=expected_branch,
+            branch=branch, expected_head=expected_head, reason=reason, at=at,
+        )
+
+def _import_check(condition: object, reason: str) -> None:
+    if not condition:
+        raise LifecycleStateError("import-feature-" + reason)
+
+
+def _import_path(value: str) -> Path:
+    path = Path(value).absolute()
+    _import_check(str(Path(value)) == value and path.resolve() == path and ".." not in path.parts,
+                  "noncanonical-path")
+    return path
+
+
+def _import_directory(path: Path) -> list[int]:
+    info = path.lstat()
+    _import_check(stat.S_ISDIR(info.st_mode) and path.resolve() == path, "unsafe-directory")
+    # resolve() does not detect alternate case spellings on every filesystem.
+    _import_check(path.name in os.listdir(path.parent), "directory-alias")
+    return [info.st_dev, info.st_ino]
+
+
+def _import_read(path: Path, *, links: int = 1) -> tuple[bytes, dict]:
+    info = path.lstat()
+    _import_check(stat.S_ISREG(info.st_mode) and info.st_nlink == links
+                  and path.name in os.listdir(path.parent), "unsafe-file")
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        _import_check(os.path.samestat(info, os.fstat(descriptor)), "file-changed")
+        raw = _read_descriptor(descriptor)
+        after = path.lstat()
+        _import_check(os.path.samestat(info, after) and info.st_ctime_ns == after.st_ctime_ns, "file-changed")
+    finally:
+        os.close(descriptor)
+    return raw, {"dev": info.st_dev, "ino": info.st_ino, "mtime_ns": info.st_mtime_ns,
+                 "birth_ns": getattr(info, "st_birthtime_ns", None), "mode": info.st_mode,
+                 "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def _verify_component_git_layout(top: Path, git_dir: Path, index: Path, common: Path) -> None:
+    entry = top / ".git"
+    error = "component-git-layout-invalid"
+    try:
+        if (git_dir.resolve(strict=True) != git_dir or not git_dir.is_dir()
+                or common.resolve(strict=True) != common or not common.is_dir()
+                or index != git_dir / "index" or not stat.S_ISREG(index.lstat().st_mode)):
+            raise LifecycleStateError(error)
+        if git_dir == common:
+            if entry != git_dir:
+                raise LifecycleStateError(error)
+        else:
+            if git_dir.parent != common / "worktrees":
+                raise LifecycleStateError(error)
+            # A copied checkout can still read the original Git metadata. Its backlink must name this worktree.
+            backlink, _ = _import_read(git_dir / "gitdir")
+            registered = (git_dir / backlink.decode().removesuffix("\n")).resolve()
+            _import_read(entry)
+            if registered != entry:
+                raise LifecycleStateError(error)
+    except (OSError, ValueError) as exc:
+        raise LifecycleStateError(error) from exc
+
+
+def _import_stage(path: Path, raw: bytes) -> dict:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    actual, identity = _import_read(path)
+    _import_check(actual == raw, "stage-mismatch")
+    return identity
+
+
+def _import_git(root: Path, *args: str) -> str:
+    result = _git(root, "--no-optional-locks", "--no-lazy-fetch", "--no-replace-objects",
+                  "-c", "core.fsmonitor=false", *args)
+    _import_check(result.returncode == 0, "git-query-failed")
+    return result.stdout
+
+
+def _import_checkout(root: Path, branch: str, head: str, refs: Mapping[str, str], *, source: bool) -> dict:
+    # Verify the commit locally before the shared checkout check dereferences HEAD.
+    _import_check(_import_git(root, "rev-parse", "--verify", "HEAD^{commit}").strip() == head, "head-mismatch")
+    identity = _current_branch_migration_identity(root, branch=branch, expected_head=head)
+    top = Path(identity["repo_root"])
+    _import_check(top != root, "component-required")
+    _migration_path_identity(root, root, top)
+    common = Path(identity["common"])
+    git_dir = Path(identity["git_dir"])
+    # Even read-only Git commands refresh a shared index's timestamp when they load it.
+    if any(name.startswith("sharedindex.") for name in os.listdir(git_dir)):
+        raise LifecycleStateError("import-feature-split-index-unsupported", details={
+            "path": str(git_dir),
+            "hint": "Use worktrees with ordinary indexes and no sharedindex files in their Git directories.",
+        })
+    _import_check(not os.path.lexists(git_dir / "index.lock"), "index-busy")
+    prefix = root.relative_to(top)
+    components = [top / parent for parent in reversed(prefix.parents)] + [root]
+    _import_check(not any(os.path.lexists(path / ".git") for path in components[1:]), "nested-git")
+    directories = [*components, root / STATE_DIRECTORY, git_dir, common]
+    identity.update(common=str(common), component=str(prefix),
+                    directories=[_import_directory(path) for path in directories],
+                    index_file=_import_read(git_dir / "index")[1])
+    state = str(prefix / STATE_DIRECTORY / STATE_FILENAME)
+    paths = {state, *(str(prefix / ref) for ref in refs)}
+    # Include case aliases and descendants. A staged deletion must still be visible in HEAD.
+    # A literal pathspec would hide case aliases of the component or state directory.
+    tree = _import_git(top, "ls-tree", "-r", "-t", "-z", head)
+    index = _import_git(top, "ls-files", "--stage", "-z")
+    folded = {path.casefold() for path in paths}
+
+    def relevant(name: str) -> bool:
+        candidate = name.casefold()
+        return any(candidate == path or candidate.startswith(path + "/") or path.startswith(candidate + "/")
+                   for path in folded)
+
+    expected = set()
+    for entry in tree.split("\0")[:-1]:
+        metadata, _, name = entry.partition("\t")
+        mode, kind, oid = metadata.split()
+        if not relevant(name) or (kind == "tree" and name.casefold() not in folded):
+            continue
+        _import_check(name in paths and (source or name == state)
+                      and mode in {"100644", "100755"} and kind == "blob", "tree-conflict")
+        expected.add(f"{mode} {oid} 0\t{name}")
+    _import_check(any(item.endswith("\t" + state) for item in expected)
+                  and {e for e in index.split("\0")[:-1] if relevant(e.partition("\t")[2])} == expected,
+                  "index-conflict")
+    _import_check(_component_staged_diff(top, head, paths, git_options=("--no-lazy-fetch",)) == 0, "index-conflict")
+    return identity
+
+
+class _FeatureImport:
+    """One immutable receipt. Only the target state inode participates in lifecycle locking."""
+
+    def __init__(self, args: argparse.Namespace):
+        self.args = args
+        self.source = _import_path(args.source)
+        self.target = _import_path(args.repo)
+        self.directory = _import_path(args.receipt_dir)
+        self.receipt = self.directory / "receipt.json"
+        self.state = f"{STATE_DIRECTORY}/{STATE_FILENAME}"
+        self.req = _id(args.requirement_id, label="requirement-id")
+        self.feat = _id(args.feature_id, label="feature-id")
+        _text(args.reason, label="reason")
+        self.documents = {
+            f"{STATE_DIRECTORY}/context/{self.req}.product.md": args.product_sha256,
+            f"{STATE_DIRECTORY}/context/{self.feat}.engineering.md": args.engineering_sha256,
+            f"{STATE_DIRECTORY}/checkpoints/{self.feat}.md": args.checkpoint_sha256,
+        }
+
+    def inputs(self) -> tuple[dict, dict]:
+        a = self.args
+        source = _import_checkout(self.source, a.source_branch, a.source_head, self.documents, source=True)
+        target = _import_checkout(self.target, a.target_branch, a.target_head, self.documents, source=False)
+        _import_check(source["common"] == target["common"] and source["component"] == target["component"]
+                      and source["git_dir"] != target["git_dir"] and source["repo_root"] != target["repo_root"],
+                      "unrelated-components")
+        # Check real ancestors too, including case aliases on case-insensitive volumes.
+        for root in (source["repo_root"], target["repo_root"], source["common"]):
+            _import_check(not self.directory.is_relative_to(root)
+                          and not any(path.samefile(root) for path in self.directory.parents), "receipt-in-worktree")
+        parent = _import_directory(self.directory.parent)
+        _import_check(parent[0] == (self.target / STATE_DIRECTORY).stat().st_dev, "receipt-device")
+        files = {}
+        data = {}
+        for ref, digest in {self.state: a.source_state_sha256, **self.documents}.items():
+            path = self.source / ref
+            _import_directory(path.parent)
+            data[ref], files[ref] = _import_read(path)
+            _import_check(files[ref]["sha256"] == digest, "source-digest")
+            data[ref].decode("utf-8")
+        return {"parameters": {k: v for k, v in vars(a).items() if k != "resume"},
+                "source": source, "target": target, "files": files, "receipt_parent": parent}, data
+
+    def pair(self, data: dict) -> tuple[dict, dict]:
+        state = _decode_state(data[self.state])
+        req = _requirement(state, self.req)
+        feat = _feature(state, self.feat)
+        product, engineering, _ = self.documents
+        _import_check(req["feature_id"] == self.feat and not req["depends_on"]
+                      and req["product_context_ref"] == product and feat["engineering_context_ref"] == engineering
+                      and feat["branch"] == self.args.source_branch and feat["status"] == "in_progress"
+                      and feat["validation"]["result"] == feat["review"]["decision"] == feat["release"]["status"]
+                      == "pending", "ineligible-pair")
+        for record, point, paths in ((req, "spec_ready", {product}), (feat, "plan", {product, engineering})):
+            snapshots = record.get("acceptance", {})
+            _import_check(set(snapshots) == {point} and set(snapshots[point]["documents"]) == paths,
+                          "invalid-approval-bindings")
+        # Reject non-encodable strings even when JSON expressed them via escapes.
+        json.dumps(state, ensure_ascii=False).encode("utf-8")
+        return req, dict(feat, branch=self.args.target_branch)
+
+    def merged(self, state: dict, pair: tuple[dict, dict]) -> bytes:
+        merged = deepcopy(state)
+        for collection, key, record in (("requirements", self.req, pair[0]), ("features", self.feat, pair[1])):
+            _import_check(all(other.casefold() != key.casefold() for other in state[collection]), "id-conflict")
+            merged[collection][key] = record
+        reserved = {ref.casefold() for ref in self.documents}
+        for collection, field in (("requirements", "product_context_ref"), ("features", "engineering_context_ref")):
+            for existing in state[collection].values():
+                refs = [existing[field]]
+                for snapshot in existing.get("acceptance", {}).values():
+                    refs.extend(snapshot["documents"])
+                _import_check(not any(ref.casefold() in reserved for ref in refs), "reference-conflict")
+        return (json.dumps(_validate_state(merged), indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()
+
+    def check_directories(self) -> None:
+        for ref in self.documents:
+            parent = (self.target / ref).parent
+            if os.path.lexists(parent):
+                _import_check(_import_directory(parent)[0] == self.directory.parent.stat().st_dev, "target-device")
+
+    def prepare(self, inputs: dict, data: dict, before: dict, after: bytes) -> str:
+        self.check_directories()
+        for ref in self.documents:
+            _import_check(not os.path.lexists(self.target / ref), "destination-exists")
+        self.directory.mkdir(mode=0o700)
+        _sync_directory(self.directory.parent)
+        staged = {ref: _import_stage(self.directory / Path(ref).name, raw)
+                  for ref, raw in {**data, self.state: after}.items()}
+        manifest = {"operation": "import-feature", "at": _now(), "uid": os.getuid(), "inputs": inputs,
+                    "directory": _import_directory(self.directory), "before": before, "staged": staged}
+        raw = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+        identity = _import_stage(self.receipt, raw)
+        _sync_directory(self.directory)
+        return identity["sha256"]
+
+    def inspect(self, inputs: dict, digest: str) -> dict:
+        directory = _import_directory(self.directory)
+        info = self.directory.stat()
+        _import_check(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700, "unsafe-receipt")
+        raw, identity = _import_read(self.receipt)
+        _import_check(identity["sha256"] == digest, "receipt-digest")
+        receipt = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+        _import_check(receipt["operation"] == "import-feature" and receipt["uid"] == os.getuid()
+                      and receipt["directory"] == directory and receipt["inputs"] == inputs, "receipt-mismatch")
+        self.check_directories()
+        allowed = {"receipt.json", STATE_FILENAME, *(Path(ref).name for ref in self.documents)}
+        _import_check(set(os.listdir(self.directory)) <= allowed, "foreign-receipt-files")
+        return receipt
+
+    def check_files(self, receipt: dict, *, complete: bool) -> None:
+        self.check_directories()
+        unpublished = False
+        for ref, digest in self.documents.items():
+            dest = self.target / ref
+            stage = self.directory / dest.name
+            existing = [path for path in (dest, stage) if os.path.lexists(path)]
+            _import_check(existing and (not complete or existing == [dest]), "incomplete-documents")
+            _import_check(not unpublished or existing == [stage], "invalid-publication-order")
+            unpublished = stage in existing
+            for path in existing:
+                _, identity = _import_read(path, links=len(existing))
+                _import_check(identity == receipt["staged"][ref] and identity["sha256"] == digest,
+                              "document-replaced")
+
+    def publish(self, receipt: dict) -> None:
+        for ref in self.documents:
+            self.check_files(receipt, complete=False)
+            dest = self.target / ref
+            stage = self.directory / dest.name
+            if not os.path.lexists(dest):
+                dest.parent.mkdir(mode=0o700, exist_ok=True)
+                self.check_directories()
+                _sync_directory(dest.parent.parent)
+                os.link(stage, dest, follow_symlinks=False)
+            _sync_directory(dest.parent)
+            # A crash between link and unlink leaves two provably identical names.
+            if os.path.lexists(stage):
+                self.check_files(receipt, complete=False)
+                stage.unlink()
+                _sync_directory(self.directory)
+
+    def run(self) -> dict:
+        _reject_git_local_environment_for_branch_migration()
+        inputs, data = self.inputs()
+        pair = self.pair(data)
+        _, observed = _import_read(self.target / self.state)
+        digest = self.args.resume
+        with _locked_state(self.target) as (state, path, locked):
+            _import_check(self.inputs()[0] == inputs and _import_read(path)[1] == observed
+                          and _state_identity(path) == locked, "changed-under-lock")
+            before = observed["sha256"] == self.args.target_state_sha256
+            if digest is None:
+                _import_check(before, "target-digest")
+                digest = self.prepare(inputs, data, observed, self.merged(state, pair))
+            receipt = self.inspect(inputs, digest)
+            stage = self.directory / STATE_FILENAME
+            after = receipt["staged"][self.state]
+            if before:
+                expected = self.merged(state, pair)
+                _import_check(observed == receipt["before"] and _import_read(stage) == (expected, after),
+                              "preimage-mismatch")
+                if self.args.resume is not None:
+                    # The receipt can be readable even if prepare's final sync failed.
+                    _sync_directory(self.directory)
+                self.publish(receipt)
+                _import_check(self.inputs()[0] == inputs and self.inspect(inputs, digest) == receipt,
+                              "changed-before-replace")
+                self.check_files(receipt, complete=True)
+                _import_check(_import_read(stage) == (expected, after) and _import_read(path)[1] == observed
+                              and _state_identity(path) == locked, "state-replaced")
+                os.replace(stage, path)
+            # Resume may have found the postimage before either rename sync completed.
+            _sync_directory(path.parent)
+            _sync_directory(self.directory)
+            self.check_files(receipt, complete=True)
+            actual, identity = _import_read(path)
+            committed = _decode_state(actual)
+            _import_check((_requirement(committed, self.req), _feature(committed, self.feat)) == pair,
+                          "pair-mismatch")
+            _import_check(not os.path.lexists(stage) and identity == after, "postimage-mismatch")
+            return {"operation": "import-feature", "receipt": str(self.receipt), "receipt_sha256": digest,
+                    "state_sha256": after["sha256"], "confirmed_only": not before}
+
+
+def _import_feature(args: argparse.Namespace) -> dict:
+    try:
+        with _worktree_locks(_repo_root(args.repo), _repo_root(args.source)):
+            return _FeatureImport(args).run()
+    except (OSError, ValueError, RecursionError, KeyError, TypeError) as exc:
+        raise LifecycleStateError("import-feature-check-files-and-receipt") from exc
 
 
 def add_task(
@@ -2872,29 +3324,60 @@ def _worktree_git_dir(root: Path) -> tuple[Path, Path]:
     return top, directory
 
 
+def _verify_worktree_lock(root: Path, identity: tuple[Path, Path], info: os.stat_result) -> None:
+    if _worktree_git_dir(root) != identity:
+        raise LifecycleStateError("worktree-identity-changed")
+    directory = identity[1]
+    path = directory / _WORKTREE_LOCK
+    try:
+        current = path.lstat()
+    except OSError as exc:
+        raise LifecycleStateError("worktree-lock-changed", details={"path": str(path)}) from exc
+    if not os.path.samestat(info, current):
+        raise LifecycleStateError("worktree-lock-changed", details={"path": str(path)})
+    pending = directory / _REPO_MIGRATION_PENDING
+    if _path_present(pending):
+        raise LifecycleStateError("repo-migration-pending", details={
+            "path": str(pending),
+            "hint": "Inspect and recover the pending repository migration.",
+        })
+
+
 @contextmanager
 def _worktree_locks(*roots: Path) -> Iterator[None]:
-    identities = {_worktree_git_dir(root) for root in roots}
+    worktrees: dict[Path, tuple[Path, Path]] = {}
+    for root in roots:
+        top, directory = _worktree_git_dir(root)
+        if directory in worktrees:
+            raise LifecycleStateError("worktrees-share-git-dir", details={"path": str(directory)})
+        worktrees[directory] = (root, top)
+
+    acquired: list[tuple[Path, tuple[Path, Path], os.stat_result]] = []
     with ExitStack() as stack:
-        for top, directory in sorted(identities, key=lambda item: str(item[1])):
+        for directory, (root, top) in sorted(worktrees.items(), key=lambda item: str(item[0])):
             path = directory / _WORKTREE_LOCK
             flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
             try:
                 descriptor = os.open(path, flags, 0o600)
                 stack.callback(os.close, descriptor)
-                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                    raise LifecycleStateError("invalid-worktree-lock")
+                info = os.fstat(descriptor)
+                if not stat.S_ISREG(info.st_mode):
+                    raise LifecycleStateError("invalid-worktree-lock", details={"path": str(path)})
+                if any(os.path.samestat(info, previous) for _, _, previous in acquired):
+                    raise LifecycleStateError("worktrees-share-lock-file", details={"path": str(path)})
                 fcntl.flock(descriptor, fcntl.LOCK_EX)
                 stack.callback(fcntl.flock, descriptor, fcntl.LOCK_UN)
             except OSError as exc:
-                raise LifecycleStateError("cannot-lock-worktree") from exc
-            if _worktree_git_dir(top) != (top, directory):
-                raise LifecycleStateError("worktree-identity-changed")
-            if _path_present(directory / _REPO_MIGRATION_PENDING):
-                raise LifecycleStateError("repo-migration-pending", details={
-                    "path": str(directory / _REPO_MIGRATION_PENDING),
-                    "hint": "Inspect and recover the pending repository migration.",
-                })
+                raise LifecycleStateError("cannot-lock-worktree", details={
+                    "path": str(path),
+                    "hint": "The worktree lock must be a regular file that can be created or opened read-write and locked.",
+                }) from exc
+            identity = (top, directory)
+            _verify_worktree_lock(root, identity, info)
+            acquired.append((root, identity, info))
+        # Earlier locks may have been replaced while we waited for a later one.
+        for root, identity, info in acquired[:-1]:
+            _verify_worktree_lock(root, identity, info)
         yield
 
 
@@ -2921,6 +3404,7 @@ def _require_normal_layout(root: Path, *, initializing: bool) -> None:
         raise LifecycleStateError("state-not-initialized")
     if not initializing:
         _read_state(top)
+
 
 
 def _prose_entry(parent: Path, name: str) -> os.stat_result | None:
@@ -3312,8 +3796,15 @@ def _emit_error_details(details: Mapping[str, object]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Git-tracked lightweight SDLC lifecycle state")
-    parser.add_argument("--repo", default=".", help="target repository root")
+    parser.add_argument("--repo", help="target repository root (default: current directory)")
     commands = parser.add_subparsers(dest="command", required=True)
+    transfer = commands.add_parser("import-feature", help="import one open pair from a linked component",
+                                   allow_abbrev=False)
+    for option in ("source", "requirement-id", "feature-id", "source-branch", "target-branch",
+                   "source-head", "target-head", "source-state-sha256", "target-state-sha256",
+                   "product-sha256", "engineering-sha256", "checkpoint-sha256", "reason", "receipt-dir"):
+        transfer.add_argument("--" + option, required=True)
+    transfer.add_argument("--resume", metavar="RECEIPT_SHA256", help="reconcile this exact operation")
     init = commands.add_parser("init", help="create .sdlc-v1/state.json")
     init.add_argument("--at")
     commands.add_parser("status", help="show state summary")
@@ -3424,7 +3915,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="update an open Feature registration for its current checkout branch",
         description=(
             "Update only an open Feature's stored branch registration. This command does not "
-            "checkout code, accept delivery work, or edit engineering context."
+            "checkout code, accept delivery work, or edit engineering context. "
+            "Use --repo with the worktree root or a tracked component containing its own state and contexts."
         ),
     )
     migrate_branch.add_argument(
@@ -3483,9 +3975,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.repo is None:
+        if args.command == "import-feature":
+            parser.error("import-feature requires explicit --repo")
+        args.repo = "."
     try:
-        if args.command == "init":
+        if args.command == "import-feature":
+            result = _import_feature(args)
+        elif args.command == "init":
             result = initialize(args.repo, at=args.at)
         elif args.command == "status":
             result = status(args.repo)

@@ -82,7 +82,7 @@ python3 scripts/lifecycle_state.py --repo /path/to/project status
 python3 scripts/lifecycle_state.py --repo /path/to/project next
 ```
 
-`status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
+`status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。普通方式写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
 
 普通 Build 和 `/sdlc loop` 在同一 Feature 内都按[就绪任务重评](skills/sdlc/references/stage-agent-protocol.md#reassess-ready-tasks)推进，无须另开模式。
 例如，接口和帮助文档并行开发，客户端只依赖接口。接口分支自测通过后，先集成并复测。确认完成后，主 Agent 可以从包含接口的新提交派出客户端任务，无须等待独立的文档工作。若两项操作争用同一台设备，只错开设备使用时间。
@@ -112,7 +112,9 @@ python3 scripts/lifecycle_state.py --repo /path/to/project/packages/app product-
 
 概览只读并等待选择；只有 `resolved` 的 `owner` 确认归属。重复 ID 须明确指定组件，故障时先检查提示，不创建新状态来替代恢复。旧组件记录可显式只读查询；普通写入只允许唯一健康的工作树根状态。跨组件需求在根登记一次，参与组件和共同 HEAD 的联合验收记在同一工程上下文。[参数、退出码与联合验收示例](skills/sdlc/references/lightweight-runtime.md#仓库发现与归属定位)。
 
-普通 `init` 和状态写入必须以实际 Git 工作树根为 `--repo`；旧组件、混合或不确定布局须先检查并完成受控迁移；Pilot 不提供通用仓库迁移命令。Backlog/Board 只投影健康根状态。[修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)仅支持实际 Git 工作树根；确认的混合布局按该指南使用外部交接证据。
+目标组件缺少另一工作树中的在研记录时，先保全来源，确认命令能在两端各自的 Git 目录中取得排他锁，再执行导入并核对回执。参见[从同仓另一工作树导入单项](skills/sdlc/references/lightweight-runtime.md#52-从同仓另一工作树导入单项)。
+
+普通 `init` 和状态写入必须以实际 Git 工作树根为 `--repo`；旧组件、混合或不确定布局须先检查并完成受控迁移；Pilot 不提供通用仓库迁移命令。Backlog/Board 只投影健康根状态。[修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)支持 Git 顶层和已跟踪的组件；确认的旧组件或混合布局按该指南使用外部交接证据。
 
 ## 进一步阅读
 

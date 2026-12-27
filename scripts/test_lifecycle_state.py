@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -653,17 +654,974 @@ class RepositoryRootSafetyTest(LifecycleFixture):
 
 
 
+class ComponentImportTest(LifecycleFixture):
+    component = Path("packages/[app]*")
+    state = ".sdlc-v1/state.json"
+    refs = (".sdlc-v1/context/REQ-new.product.md", ".sdlc-v1/context/FEAT-new.engineering.md",
+            ".sdlc-v1/checkpoints/FEAT-new.md")
+
+    @staticmethod
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def setUp(self):
+        super().setUp()
+        self.base = self.base.resolve()
+        self.repo = self.repo.resolve()
+        self.git("branch", "-m", "source")
+        self.source = self.repo / self.component
+        self.source.mkdir(parents=True)
+        # Prepare the old component-scoped format; exercise actual maintenance without the patch.
+        with mock.patch.object(lifecycle_state, "_require_normal_layout"):
+            lifecycle_state.initialize(self.source)
+            self.git("add", ".")
+            self.git("commit", "-m", "component")
+            self.linked = self.base / "linked"
+            self.git("worktree", "add", "-b", "destination", str(self.linked))
+            self.target = self.linked / self.component
+            self.receipt = self.base / "receipt"
+            product = self.context("REQ-new.product", root=self.source)
+            engineering = self.context("FEAT-new.engineering", root=self.source)
+            lifecycle_state.capture_requirement(repo=self.source, requirement_id="REQ-new", title="New",
+                                                product_context_ref=product)
+            lifecycle_state.mark_requirement_ready(repo=self.source, requirement_id="REQ-new")
+            lifecycle_state.start_feature(repo=self.source, requirement_id="REQ-new", feature_id="FEAT-new",
+                                          branch="source", engineering_context_ref=engineering)
+            lifecycle_state.add_task(repo=self.source, feature_id="FEAT-new", task_id="TASK-first", title="First")
+            lifecycle_state.set_task_status(repo=self.source, feature_id="FEAT-new", task_id="TASK-first",
+                                            status="in_progress")
+            lifecycle_state.add_task(repo=self.source, feature_id="FEAT-new", task_id="TASK-next",
+                                     title="Then", depends_on=["TASK-first"])
+            (self.source / product).write_bytes(b"changed\r\n")
+            checkpoint = self.source / self.refs[2]
+            checkpoint.parent.mkdir()
+            checkpoint.write_bytes(b"original checkpoint\r\n")
+            lifecycle_state.capture_requirement(repo=self.target, requirement_id="REQ-existing", title="Existing",
+                                                product_context_ref=self.context("existing", root=self.target))
+            self.sibling = self.linked / "packages/sibling"
+            self.sibling.mkdir()
+            lifecycle_state.initialize(self.sibling)
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.args = ["--repo", str(self.target), "import-feature", "--source", str(self.source),
+                     "--requirement-id", "REQ-new", "--feature-id", "FEAT-new", "--reason", "handoff",
+                     "--source-branch", "source", "--target-branch", "destination",
+                     "--source-head", head, "--target-head", head, "--receipt-dir", str(self.receipt),
+                     "--source-state-sha256", self.digest(self.source / self.state),
+                     "--target-state-sha256", self.digest(self.target / self.state)]
+        for name, ref in zip(("product", "engineering", "checkpoint"), self.refs):
+            self.args.extend([f"--{name}-sha256", self.digest(self.source / ref)])
+        self.cli = [sys.executable, "-B", str(HERE / "lifecycle_state.py"), *self.args]
+        self.source_git = Path(self.git("rev-parse", "--absolute-git-dir").stdout.strip())
+        self.target_git = Path(test_support.git(self.linked, "rev-parse", "--absolute-git-dir").stdout.strip())
+
+    def protected_paths(self) -> list[Path]:
+        return [
+            *(self.source / ref for ref in (self.state, *self.refs)),
+            self.sibling / self.state,
+            self.source_git / "index",
+            self.target_git / "index",
+        ]
+
+    def test_pending_migration_blocks_either_import_worktree(self):
+        before = (self.source / self.state).read_bytes(), (self.target / self.state).read_bytes()
+        for git_dir in (self.source_git, self.target_git):
+            marker = git_dir / lifecycle_state._REPO_MIGRATION_PENDING
+            marker.write_text("pending")
+            try:
+                self.reject()
+                self.assertFalse(self.receipt.exists())
+            finally:
+                marker.unlink()
+            self.assertEqual(((self.source / self.state).read_bytes(), (self.target / self.state).read_bytes()), before)
+
+    def resume(self):
+        return ["--resume", self.digest(self.receipt / "receipt.json")]
+
+    def test_cli_preserves_projection_drift_and_isolation(self):
+        paths = self.protected_paths()
+        before = {path: (self.digest(path), path.stat().st_mtime_ns) for path in paths}
+        expected = lifecycle_state.load(self.target)
+        original = lifecycle_state.load(self.source)
+        expected["requirements"].update(original["requirements"])
+        expected["features"].update(original["features"])
+        expected["features"]["FEAT-new"]["branch"] = "destination"
+        with (self.source / self.state).open() as locked:
+            fcntl.flock(locked, fcntl.LOCK_EX)
+            result = subprocess.run(self.cli, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["receipt_sha256"], self.resume()[1])
+        self.assertEqual(lifecycle_state.load(self.target), expected)
+        for ref in self.refs:
+            self.assertEqual((self.source / ref).read_bytes(), (self.target / ref).read_bytes())
+            self.assertEqual((self.target / ref).stat().st_nlink, 1)
+        points = lifecycle_state.verify_acceptance(repo=self.target, feature_id="FEAT-new")["points"]
+        self.assertEqual([[f["path"] for f in p["files"] if f["reason"] == "content-drift"]
+                          for p in points[:2]], [[self.refs[0]], [self.refs[0]]])
+        self.assertEqual(before, {path: (self.digest(path), path.stat().st_mtime_ns) for path in paths})
+        self.assertEqual([p.name for p in self.receipt.iterdir()], ["receipt.json"])
+
+    def assert_cli_rejection(
+        self, command: list[str], error: str, path: Path | None = None, *, extra_paths: tuple[Path, ...] = (),
+    ) -> None:
+        paths = [*self.protected_paths(), self.target / self.state, *extra_paths]
+        before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths}
+        target_entries = set(self.target.rglob("*"))
+
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        lines = result.stderr.splitlines()
+        self.assertEqual(lines[0], f"lifecycle-state-error: {error}")
+        if path is not None:
+            self.assertEqual(len(lines), 2, result.stderr)
+            self.assertEqual(json.loads(lines[1].removeprefix("error-details: "))["path"], str(path))
+        self.assertEqual(before, {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths})
+        self.assertFalse(os.path.lexists(self.receipt))
+        self.assertEqual(set(self.target.rglob("*")), target_entries)
+
+    def test_cli_rejects_unusable_source_worktree_lock(self) -> None:
+        source_lock = self.source_git / "sdlc-worktree.lock"
+        source_lock.unlink()
+        # A directory at the lock path is unusable even when tests run as root.
+        source_lock.mkdir()
+        self.assert_cli_rejection(self.cli, "cannot-lock-worktree", source_lock)
+        self.assertEqual(list(source_lock.iterdir()), [])
+
+        source_lock.rmdir()
+        result = subprocess.run(self.cli, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(source_lock.is_file())
+        self.assertEqual(json.loads(result.stdout)["receipt_sha256"], self.resume()[1])
+
+    def test_cli_rejects_different_roots_using_same_git_dir(self) -> None:
+        copied = self.base / "copied-worktree"
+        shutil.copytree(self.linked, copied)
+        copied_git = test_support.git(copied, "rev-parse", "--absolute-git-dir").stdout.strip()
+        self.assertEqual(Path(copied_git), self.target_git)
+        command = self.cli.copy()
+        command[command.index("--source") + 1] = str(copied / self.component)
+        copied_state = copied / self.component / self.state
+        self.assert_cli_rejection(command, "worktrees-share-git-dir", self.target_git, extra_paths=(copied_state,))
+
+    def test_cli_rejects_distinct_lock_paths_using_same_inode(self) -> None:
+        source_lock = self.source_git / "sdlc-worktree.lock"
+        target_lock = self.target_git / "sdlc-worktree.lock"
+        target_lock.unlink()
+        os.link(source_lock, target_lock)
+        self.assertTrue(source_lock.samefile(target_lock))
+        self.assert_cli_rejection(self.cli, "worktrees-share-lock-file", target_lock)
+        self.assertTrue(source_lock.samefile(target_lock))
+
+    def test_import_rechecks_first_lock_file_after_acquiring_second(self) -> None:
+        source_lock = self.source_git / "sdlc-worktree.lock"
+        target_lock = self.target_git / "sdlc-worktree.lock"
+        saved = self.base / "original-worktree-lock"
+        original_flock = fcntl.flock
+
+        def swap_first_lock(descriptor: int, operation: int) -> None:
+            original_flock(descriptor, operation)
+            if operation == fcntl.LOCK_EX and os.path.samestat(os.fstat(descriptor), target_lock.stat()):
+                source_lock.rename(saved)
+                source_lock.touch(exist_ok=False)
+
+        before = (self.target / self.state).read_bytes()
+        with mock.patch.object(fcntl, "flock", side_effect=swap_first_lock):
+            code, error = self.invoke()
+        self.assertTrue(saved.exists())
+        self.assertFalse(saved.samefile(source_lock))
+        self.assertEqual(code, 2, error)
+        self.assertIn("lifecycle-state-error: worktree-lock-changed", error)
+        self.assertEqual((self.target / self.state).read_bytes(), before)
+        self.assertFalse(os.path.lexists(self.receipt))
+        for ref in self.refs:
+            self.assertFalse(os.path.lexists(self.target / ref))
+
+    def test_import_holds_both_exclusive_worktree_locks_at_state_replace(self) -> None:
+        self.assertNotEqual(self.source_git, self.target_git)
+        locks = [directory / "sdlc-worktree.lock" for directory in (self.source_git, self.target_git)]
+        probe = """
+import fcntl
+import sys
+
+for path in sys.argv[1:]:
+    with open(path, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            continue
+        sys.exit(f"worktree lock is not held exclusively: {path}")
+"""
+        replace = os.replace
+
+        def check_locks_then_replace(source: Path, target: Path) -> None:
+            # A separate process tries both locks without waiting while import is at the commit boundary.
+            check = subprocess.run(
+                [sys.executable, "-B", "-c", probe, *(str(path) for path in locks)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(check.returncode, 0, check.stderr)
+            replace(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=check_locks_then_replace) as replacement:
+            code, result = self.invoke()
+        self.assertEqual(code, 0, result)
+        replacement.assert_called_once_with(self.receipt / "state.json", self.target / self.state)
+
+    def invoke(self, *extra, **options):
+        args = [*self.args, *extra]
+        for option, value in options.items():
+            args[args.index("--" + option.replace("_", "-")) + 1] = str(value)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output, \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
+            code = lifecycle_state.main(args)
+        return code, errors.getvalue() if code else json.loads(output.getvalue())
+
+    def reject(self, *extra, **options):
+        original = (self.target / self.state).read_bytes()
+        code, message = self.invoke(*extra, **options)
+        self.assertEqual(code, 2, message)
+        self.assertEqual(original, (self.target / self.state).read_bytes())
+
+    def test_conflicts_and_missing_inputs(self):
+        for option in ("source_branch", "target_branch", "source_head", "target_head", "source_state_sha256",
+                       "target_state_sha256", "product_sha256", "engineering_sha256", "checkpoint_sha256"):
+            with self.subTest(option=option):
+                self.reject(**{option: "0" * 64})
+        self.reject(source=self.target, source_branch="destination")
+        self.reject(receipt_dir=self.repo / "unsafe")
+        self.reject(receipt_dir=self.linked / "unsafe")
+        self.reject(receipt_dir=self.repo / ".git/unsafe")
+        self.reject(receipt_dir=self.base)
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(self.repo / ".git/index")}):
+            self.reject()
+        dest = self.target / self.refs[0]
+        dest.write_bytes((self.source / self.refs[0]).read_bytes())
+        self.reject()
+        self.assertEqual(dest.read_bytes(), (self.source / self.refs[0]).read_bytes())
+        dest.unlink()
+        source = self.source / self.refs[2]
+        source.unlink()
+        self.reject()
+        self.assertFalse(self.receipt.exists())
+
+    def test_rejects_aliases_and_hardlinks(self):
+        alias = self.base / "alias"
+        alias.symlink_to(self.source)
+        self.reject(source=alias)
+        self.reject(source=self.source / "../[app]*")
+        parent = self.target / ".sdlc-v1/checkpoints"
+        parent.symlink_to(self.base)
+        self.reject()
+        parent.unlink()
+        path = self.source / self.refs[0]
+        os.link(path, self.base / "copy")
+        self.reject()
+        path.unlink()
+        path.symlink_to(self.base / "copy")
+        self.reject()
+        self.assertFalse(self.receipt.exists())
+
+    def test_index_and_head_conflicts(self):
+        self.git("add", "--", ":(literal)" + str(self.component / self.state))
+        self.reject()
+        self.git("restore", "--staged", "--", ":(literal)" + str(self.component / self.state))
+        path = self.target / self.refs[0]
+        path.write_text("other")
+        test_support.git(self.linked, "add", ".")
+        path.unlink()
+        self.reject()
+        test_support.git(self.linked, "commit", "-m", "existing file")
+        test_support.git(self.linked, "add", "-u")
+        self.reject(target_head=test_support.git(self.linked, "rev-parse", "HEAD").stdout.strip())
+        self.assertFalse(self.receipt.exists())
+
+    def test_cli_rejects_staged_source_deletion_hidden_by_intent_to_add(self) -> None:
+        checkpoint = self.source / self.refs[2]
+        original = checkpoint.read_bytes()
+        relative = (self.component / self.refs[2]).as_posix()
+        checkpoint.write_bytes(b"")
+        self.git("--literal-pathspecs", "add", "--", relative)
+        self.git("commit", "-m", "track empty checkpoint")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("--literal-pathspecs", "rm", "--cached", "--", relative)
+        checkpoint.write_bytes(original)
+        self.git("--literal-pathspecs", "add", "-N", "--", relative)
+        staged = self.git(
+            "--literal-pathspecs", "diff", "--cached", "--ita-invisible-in-index", "--name-status", head, "--", relative,
+        )
+        self.assertEqual(staged.stdout.strip(), f"D\t{relative}")
+        command = self.cli.copy()
+        command[command.index("--source-head") + 1] = head
+        self.assert_cli_rejection(command, "import-feature-index-conflict")
+
+    def assert_cli_preserves_split_index(self, worktree: Path, directory: Path) -> None:
+        test_support.git(worktree, "update-index", "--split-index")
+        shared = tuple(directory.glob("sharedindex.*"))
+        self.assertTrue(shared)
+        for path in shared:
+            os.utime(path, (1_600_000_000, 1_600_000_000))
+        self.assert_cli_rejection(self.cli, "import-feature-split-index-unsupported", directory, extra_paths=shared)
+
+    def test_cli_rejects_split_index_in_source_without_touching_it(self) -> None:
+        self.assert_cli_preserves_split_index(self.repo, self.source_git)
+
+    def test_cli_rejects_split_index_in_target_without_touching_it(self) -> None:
+        self.assert_cli_preserves_split_index(self.linked, self.target_git)
+
+    def test_index_only_component_alias(self):
+        alias = str(self.component / self.refs[0]).replace("packages/", "PACKAGES/")
+        blob = self.git("rev-parse", f"HEAD:{self.component / self.state}").stdout.strip()
+        test_support.git(self.linked, "update-index", "--add", "--cacheinfo", "100644", blob, alias)
+        self.reject()
+        self.assertFalse(self.receipt.exists())
+
+    def test_head_only_state_directory_alias(self):
+        alias = str(self.component / self.refs[1]).replace(".sdlc-v1/", ".SDLC-V1/")
+        blob = self.git("rev-parse", f"HEAD:{self.component / self.state}").stdout.strip()
+        test_support.git(self.linked, "update-index", "--add", "--cacheinfo", "100644", blob, alias)
+        test_support.git(self.linked, "commit", "-m", "alias only in tree")
+        test_support.git(self.linked, "update-index", "--force-remove", "--", alias)
+        self.reject(target_head=test_support.git(self.linked, "rev-parse", "HEAD").stdout.strip())
+        self.assertFalse(self.receipt.exists())
+
+    def test_record_and_binding_conflicts(self):
+        target = lifecycle_state.load(self.target)
+        existing = target["requirements"]["REQ-existing"]
+        existing["product_context_ref"] = self.refs[1]
+        path = self.target / self.state
+        path.write_text(json.dumps(target))
+        self.reject(target_state_sha256=self.digest(path))
+        existing["product_context_ref"] = ".sdlc-v1/context/existing.md"
+        target["requirements"]["REQ-new"] = dict(existing, id="REQ-new")
+        path.write_text(json.dumps(target))
+        self.reject(target_state_sha256=self.digest(path))
+        self.assertFalse(self.receipt.exists())
+
+    def test_ineligible_sources(self):
+        path = self.source / self.state
+        original = lifecycle_state.load(self.source)
+        for change in ("depends_on", "approval", "plan", "status", "branch", "review"):
+            state = json.loads(json.dumps(original))
+            feature = state["features"]["FEAT-new"]
+            if change == "depends_on":
+                state["requirements"].update(lifecycle_state.load(self.target)["requirements"])
+                state["requirements"]["REQ-new"]["depends_on"] = ["REQ-existing"]
+            elif change == "approval":
+                del feature["acceptance"]
+            elif change == "plan":
+                del feature["acceptance"]["plan"]["documents"][self.refs[1]]
+            elif change == "review":
+                feature["review"].update(decision="changes_requested", at=feature["created_at"])
+            else:
+                feature[change] = "planned"
+            path.write_text(json.dumps(state))
+            with self.subTest(change=change):
+                self.reject(source_state_sha256=self.digest(path))
+        self.assertFalse(self.receipt.exists())
+
+    def interrupt_link(self, number):
+        link = os.link
+        calls = []
+
+        def crash(*args, **kwargs):
+            link(*args, **kwargs)
+            calls.append(args)
+            if len(calls) == number:
+                raise OSError("interrupted")
+
+        with mock.patch.object(os, "link", crash):
+            self.reject()
+        self.assertEqual(len(calls), number)
+
+    def assert_resume(self):
+        code, result = self.invoke(*self.resume())
+        self.assertEqual(code, 0, result)
+        self.assertFalse(result["confirmed_only"])
+        self.assert_confirm()
+
+    def assert_confirm(self):
+        before = [(self.target / ref).stat() for ref in (*self.refs, self.state)]
+        code, result = self.invoke(*self.resume())
+        self.assertEqual(code, 0, result)
+        self.assertTrue(result["confirmed_only"])
+        self.assertEqual(before, [(self.target / ref).stat() for ref in (*self.refs, self.state)])
+        self.reject()
+
+    def test_resume_first(self):
+        self.interrupt_link(1)
+        self.assert_resume()
+
+    def test_resume_second(self):
+        self.interrupt_link(2)
+        self.assert_resume()
+
+    def test_resume_third(self):
+        self.interrupt_link(3)
+        self.assert_resume()
+
+    def test_pre_replace_recovery_and_replacement_refusal(self):
+        with mock.patch.object(os, "replace", side_effect=OSError):
+            self.reject()
+        self.reject(*self.resume(), reason="other operation")
+        self.reject("--resume", "0" * 64)
+        self.reject()
+        published = self.target / self.refs[0]
+        published.rename(self.base / "original")
+        shutil.copy2(self.base / "original", published)
+        self.reject(*self.resume())
+        os.replace(self.base / "original", published)
+        self.assert_resume()
+
+    def test_resume_syncs_receipt_before_first_link(self):
+        sync = lifecycle_state._sync_directory
+        events = []
+
+        def fail_receipt_sync(path):
+            if path == self.receipt:
+                raise OSError("receipt not synced")
+            sync(path)
+
+        with mock.patch.object(lifecycle_state, "_sync_directory", fail_receipt_sync):
+            self.reject()
+        self.assertFalse((self.target / self.refs[0]).exists())
+        link = os.link
+
+        def record_sync(path):
+            sync(path)
+            events.append(path)
+
+        def record_link(*args, **kwargs):
+            events.append("link")
+            link(*args, **kwargs)
+
+        with mock.patch.object(lifecycle_state, "_sync_directory", record_sync), mock.patch.object(os, "link", record_link):
+            code, result = self.invoke(*self.resume())
+        self.assertEqual(code, 0, result)
+        self.assertIn(self.receipt, events[:events.index("link")])
+
+    def test_confirm_syncs_both_directories_after_replace(self):
+        sync = lifecycle_state._sync_directory
+        target_dir = (self.target / self.state).parent
+
+        def fail_target_sync(path):
+            if path == target_dir and not (self.receipt / "state.json").exists():
+                raise OSError("replacement not synced")
+            sync(path)
+
+        with mock.patch.object(lifecycle_state, "_sync_directory", fail_target_sync):
+            self.assertEqual(self.invoke()[0], 2)
+        self.assertIn("FEAT-new", lifecycle_state.load(self.target)["features"])
+        with mock.patch.object(lifecycle_state, "_sync_directory", wraps=sync) as calls:
+            code, result = self.invoke(*self.resume())
+        self.assertEqual(code, 0, result)
+        self.assertTrue(result["confirmed_only"])
+        calls.assert_has_calls([mock.call(target_dir), mock.call(self.receipt)])
+
+    def test_after_replace_and_postimage_drift(self):
+        replace = os.replace
+
+        def crash(*args):
+            replace(*args)
+            raise OSError("after replace")
+
+        with mock.patch.object(os, "replace", crash):
+            self.assertEqual(self.invoke()[0], 2)
+        self.assert_confirm()
+        state = self.target / self.state
+        state.rename(self.base / "old")
+        shutil.copy2(self.base / "old", state)
+        self.reject(*self.resume())
+        os.replace(self.base / "old", state)
+        (self.target / self.refs[1]).unlink()
+        self.reject(*self.resume())
+        self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_output_failure(self):
+        with mock.patch.object(lifecycle_state, "_emit", side_effect=BrokenPipeError):
+            with self.assertRaises(BrokenPipeError):
+                lifecycle_state.main(self.args)
+        self.assert_confirm()
+
+    def test_changed_while_waiting_for_lock(self):
+        lock = fcntl.flock
+
+        def change(fd, operation):
+            lock(fd, operation)
+            if operation == fcntl.LOCK_EX:
+                (self.source / self.refs[1]).write_text("drift")
+
+        with mock.patch.object(fcntl, "flock", change):
+            self.reject()
+        self.assertFalse(self.receipt.exists())
+
+    def test_changed_before_replace(self):
+        publish = lifecycle_state._FeatureImport.publish
+
+        def change(operation, receipt):
+            publish(operation, receipt)
+            self.git("add", ".")
+
+        with mock.patch.object(lifecycle_state._FeatureImport, "publish", change):
+            self.reject()
+        self.reject(*self.resume())
+        self.assertTrue((self.receipt / "state.json").exists())
+
+    def test_resume_rejects_drift_before_publishing_more(self):
+        self.interrupt_link(1)
+        (self.source / self.refs[0]).write_text("drift")
+        self.reject(*self.resume())
+        self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_rejects_other_repository_and_component(self):
+        other = self.base / "other"
+        subprocess.run(["git", "clone", "--local", "--quiet", str(self.repo), str(other)], check=True)
+        test_support.git(other, "branch", "-m", "destination")
+        self.reject(repo=other / self.component)
+        self.reject(repo=self.sibling)
+        self.reject(repo=self.linked)
+        self.assertFalse(self.receipt.exists())
+
+    def test_rejects_receipt_alias_and_changed_manifest(self):
+        alias = self.base / "alias"
+        alias.symlink_to(self.repo)
+        self.reject(receipt_dir=alias / "unsafe")
+        self.assertFalse((self.repo / "unsafe").exists())
+        self.interrupt_link(1)
+        resume = self.resume()
+        manifest = self.receipt / "receipt.json"
+        manifest.write_bytes(manifest.read_bytes() + b" ")
+        self.reject(*resume)
+        self.receipt.chmod(0o755)
+        self.reject(*self.resume())
+        self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_rejects_target_drift_and_stage_replacement(self):
+        self.interrupt_link(1)
+        stage = self.receipt / Path(self.refs[1]).name
+        stage.rename(self.base / "saved")
+        shutil.copy2(self.base / "saved", stage)
+        self.reject(*self.resume())
+        os.replace(self.base / "saved", stage)
+        path = self.target / self.state
+        path.write_bytes(path.read_bytes() + b" ")
+        self.reject(*self.resume())
+        self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_pre_replace_preserves_intervening_target_edit(self):
+        publish = lifecycle_state._FeatureImport.publish
+        path = self.target / self.state
+        edited = path.read_bytes() + b" "
+
+        def change(operation, receipt):
+            publish(operation, receipt)
+            path.write_bytes(edited)
+
+        with mock.patch.object(lifecycle_state._FeatureImport, "publish", change):
+            self.assertEqual(self.invoke()[0], 2)
+        self.assertEqual(path.read_bytes(), edited)
+        self.reject(*self.resume())
+
+    def test_exclusive_publication_preserves_intervening_document(self):
+        link = os.link
+
+        def race(stage, dest, **kwargs):
+            dest.write_bytes(b"someone else")
+            link(stage, dest, **kwargs)
+
+        with mock.patch.object(os, "link", race):
+            self.reject()
+        self.reject(*self.resume())
+        self.assertEqual((self.target / self.refs[0]).read_bytes(), b"someone else")
+        self.assertFalse((self.target / self.refs[1]).exists())
+
+    def test_concurrent_cli(self):
+        commands = [self.cli, [*self.cli]]
+        commands[1][commands[1].index("--receipt-dir") + 1] = str(self.base / "other")
+        processes = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for cmd in commands]
+        results = [proc.communicate(timeout=20) for proc in processes]
+        self.assertEqual(sorted(proc.returncode for proc in processes), [0, 2], results)
+        self.assertEqual(sum(path.exists() for path in [self.receipt, self.base / "other"]), 1)
+        self.assertIn("FEAT-new", lifecycle_state.load(self.target)["features"])
+
+
+class ComponentBranchMigrationTest(LifecycleFixture):
+    component = Path("packages/[app]*")
+    state = ".sdlc-v1/state.json"
+    product = ".sdlc-v1/context/product-REQ-migrate.md"
+    engineering = ".sdlc-v1/context/engineering-FEAT-migrate.md"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.prepare_branch_migration()
+        self.target = self.repo / self.component
+        self.sibling = self.repo / "packages/app"
+        for directory in (self.target, self.sibling):
+            shutil.copytree(self.repo / ".sdlc-v1", directory / ".sdlc-v1")
+        self.git("add", ".")
+        self.git("commit", "-m", "same Feature in three state roots")
+        self.arguments = dict(self.migration_arguments(), repo=self.target)
+
+    def test_unmerged_top_blocks_component_branch_maintenance(self) -> None:
+        relative = ".sdlc-v1/state.json"
+        blob = self.git("rev-parse", "HEAD:" + relative).stdout.strip()
+        self.git("update-index", "--force-remove", "--", relative)
+        subprocess.run(["git", "-C", str(self.repo), "update-index", "--index-info"],
+                       input=f"100644 {blob} 1\t{relative}\n", text=True, check=True, capture_output=True)
+        before = (self.state_bytes(), self.state_bytes(root=self.target))
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.arguments)
+        self.assertIn("state-has-unmerged-index-entries", json.dumps(error.exception.details))
+        self.assertEqual((self.state_bytes(), self.state_bytes(root=self.target)), before)
+
+    def test_unmerged_sibling_blocks_component_branch_maintenance(self) -> None:
+        relative = "app/.sdlc-v1/state.json"
+        marker = self.repo / relative
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        blob = self.git("hash-object", "-w", "--", relative).stdout.strip()
+        subprocess.run(["git", "-C", str(self.repo), "update-index", "--index-info"],
+                       input=f"100644 {blob} 1\t{relative}\n", text=True, check=True, capture_output=True)
+        before = self.state_bytes(root=self.target)
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.arguments)
+        self.assertIn("app", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(root=self.target), before)
+
+    def test_case_variant_sibling_blocks_component_branch_maintenance(self) -> None:
+        marker = self.repo / "app/.SDLC-V1/STATE.JSON"
+        marker.parent.mkdir(parents=True)
+        marker.write_text(json.dumps(lifecycle_state._empty_state()), encoding="utf-8")
+        before = self.state_bytes(root=self.target)
+        with self.assertRaises(lifecycle_state.LifecycleStateError) as error:
+            lifecycle_state.migrate_feature_branch(**self.arguments)
+        self.assertIn("app/.SDLC-V1/STATE.JSON", json.dumps(error.exception.details))
+        self.assertEqual(self.state_bytes(root=self.target), before)
+
+    def test_pending_migration_blocks_branch_maintenance(self) -> None:
+        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
+        pending.write_text("pending")
+        before = self.state_bytes(root=self.target)
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "repo-migration-pending"):
+            lifecycle_state.migrate_feature_branch(**self.arguments)
+        self.assertEqual(self.state_bytes(root=self.target), before)
+
+    def test_external_alias_changed_while_waiting_for_worktree_lock(self) -> None:
+        other = self.base / "other-worktree"
+        shutil.copytree(self.repo, other)
+        (other / ".git" / lifecycle_state._REPO_MIGRATION_PENDING).write_text("pending")
+        alias = self.base / "top-alias"
+        alias.symlink_to(self.repo, target_is_directory=True)
+        paths = [self.repo / self.state, other / self.state,
+                 self.repo / ".git/index", other / ".git/index"]
+        before = [path.read_bytes() for path in paths]
+        lock = self.repo / ".git" / lifecycle_state._WORKTREE_LOCK
+        original = fcntl.flock
+        swapped = False
+
+        def change_alias(descriptor, operation):
+            nonlocal swapped
+            result = original(descriptor, operation)
+            if operation == fcntl.LOCK_EX and not swapped and os.path.samestat(os.fstat(descriptor), lock.stat()):
+                swapped = True
+                alias.unlink()
+                alias.symlink_to(other, target_is_directory=True)
+            return result
+
+        with mock.patch.object(fcntl, "flock", side_effect=change_alias):
+            with self.assertRaises(lifecycle_state.LifecycleStateError):
+                lifecycle_state.migrate_feature_branch(**dict(self.arguments, repo=alias))
+        self.assertTrue(swapped)
+        self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_component_cli_two_writers_only_update_selected_registration(self) -> None:
+        # This is old-format fixture setup, not an ordinary write in the tested layout.
+        with mock.patch.object(lifecycle_state, "_require_normal_layout"):
+            lifecycle_state.add_task(repo=self.target, feature_id="FEAT-migrate", task_id="TASK-new", title="Work")
+        (self.target / self.engineering).write_text("Migration decision\n", encoding="utf-8")
+        (self.sibling / self.product).write_text("Sibling staged\n", encoding="utf-8")
+        self.git("add", "packages/app")
+        untouched = {path: path.read_bytes() for path in self.repo.rglob(".sdlc-v1/**/*")
+                     if path.is_file() and path != self.target / self.state}
+        expected = lifecycle_state.load(self.target)
+        at = "2026-10-07T00:00:00Z"
+        feature = expected["features"]["FEAT-migrate"]
+        feature.update(branch="feature/migrated", updated_at=at)
+        command = [sys.executable, "-B", str(HERE / "lifecycle_state.py"), "--repo", str(self.target),
+                   "migrate-feature-branch", "--at", at]
+        for key, value in self.arguments.items():
+            if key != "repo":
+                command.extend(["--" + key.replace("_", "-"), str(value)])
+        writers = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for _ in range(2)]
+        results = [writer.communicate() + (writer.returncode,) for writer in writers]
+        self.assertEqual(sorted(code for _, _, code in results), [0, 2], results)
+        self.assertIn("feature-branch-does-not-match-expected", next(err for _, err, code in results if code))
+        receipt = json.loads(next(out for out, _, code in results if not code))
+        self.assertEqual(receipt, {
+            "operation": "migrate-feature-branch", "feature_id": "FEAT-migrate", "feature": feature,
+            "old_branch": "feature/FEAT-migrate", "new_branch": "feature/migrated",
+            "head": self.arguments["expected_head"], "reason": self.arguments["reason"],
+            "repo_root": str(self.repo.resolve()), "at": at, "engineering_context_ref": self.engineering,
+        })
+        self.assertEqual(lifecycle_state.load(self.target), expected)
+        for path, content in untouched.items():
+            self.assertEqual(path.read_bytes(), content, path)
+
+    def test_component_without_top_level_state_and_with_pathspec_magic(self) -> None:
+        self.git("rm", "-r", ".sdlc-v1")
+        component = self.repo / ":(exclude)module"
+        self.target.rename(component)
+        self.git("add", "-A")
+        self.git("commit", "-m", "component-only state")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        result = lifecycle_state.migrate_feature_branch(**dict(self.arguments, repo=component, expected_head=head))
+        self.assertEqual(result["repo_root"], str(self.repo.resolve()))
+        self.assertEqual(lifecycle_state.load(component)["features"]["FEAT-migrate"]["branch"], "feature/migrated")
+        self.assertFalse((self.repo / ".sdlc-v1").exists())
+
+    def test_linked_component(self) -> None:
+        linked = self.base / "linked"
+        self.git("worktree", "add", "-b", "feature/linked", str(linked))
+        before = self.state_bytes(root=self.target)
+        result = lifecycle_state.migrate_feature_branch(
+            **dict(self.arguments, repo=linked / self.component, branch="feature/linked"),
+        )
+        self.assertEqual(result["repo_root"], str(linked.resolve()))
+        self.assertEqual(lifecycle_state.load(linked / self.component)["features"]["FEAT-migrate"]["branch"],
+                         "feature/linked")
+        self.assertEqual(self.state_bytes(root=self.target), before)
+
+    def test_rejects_a_copy_of_a_linked_worktree(self) -> None:
+        linked = self.base / "linked"
+        self.git("worktree", "add", "-b", "feature/linked", str(linked))
+        copied = self.base / "copied-worktree"
+        shutil.copytree(linked, copied)
+        git_dir = test_support.git(linked, "rev-parse", "--absolute-git-dir").stdout.strip()
+        self.assertEqual(test_support.git(copied, "rev-parse", "--absolute-git-dir").stdout.strip(), git_dir)
+        paths = [copied / self.component / self.state, linked / self.component / self.state, Path(git_dir) / "index"]
+        before = [path.read_bytes() for path in paths]
+        self.assert_rejected(repo=copied / self.component, branch="feature/linked", error="component-git-layout-invalid")
+        self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_replacement_commit_cannot_hide_staged_component_content(self) -> None:
+        relative = (self.component / self.product).as_posix()
+        (self.target / self.product).write_text("new staged product\n", encoding="utf-8")
+        self.git("--literal-pathspecs", "add", "--", relative)
+        original = self.git("rev-parse", "HEAD").stdout.strip()
+        tree = self.git("write-tree").stdout.strip()
+        replacement = self.git("commit-tree", tree, "-p", original, "-m", "replacement").stdout.strip()
+        self.git("replace", original, replacement)
+        replaced_tree = self.git("--literal-pathspecs", "ls-tree", "HEAD", "--", relative).stdout
+        original_tree = self.git("--no-replace-objects", "--literal-pathspecs", "ls-tree", "HEAD", "--", relative).stdout
+        self.assertNotEqual(replaced_tree, original_tree)
+        self.assert_rejected(error="branch-migration-component-files-must-be-tracked-and-unstaged")
+
+    def test_intent_to_add_cannot_hide_staged_deletion_of_empty_component_file(self) -> None:
+        relative = (self.component / self.product).as_posix()
+        (self.target / self.product).write_bytes(b"")
+        self.git("--literal-pathspecs", "add", "--", relative)
+        self.git("commit", "-m", "track empty product")
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("--literal-pathspecs", "rm", "--cached", "--", relative)
+        (self.target / self.product).write_text("uncommitted product\n", encoding="utf-8")
+        self.git("--literal-pathspecs", "add", "-N", "--", relative)
+        staged = self.git(
+            "--literal-pathspecs", "diff", "--cached", "--ita-invisible-in-index", "--name-status", head, "--", relative,
+        )
+        self.assertEqual(staged.stdout.strip(), f"D\t{relative}")
+        self.assert_rejected(expected_head=head, error="branch-migration-component-files-must-be-tracked-and-unstaged")
+
+    def assert_rejected(self, *, error: str = ".*", **changes: object) -> None:
+        roots = (self.repo, self.target, self.sibling)
+        before = [self.state_bytes(root=root) for root in roots]
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, error):
+            lifecycle_state.migrate_feature_branch(**dict(self.arguments, **changes))
+        self.assertEqual([self.state_bytes(root=root) for root in roots], before)
+        self.assertFalse(list((self.target / ".sdlc-v1").glob(".state-*.json")))
+
+    def test_rejects_wrong_identity_redirects_and_untracked_copies(self) -> None:
+        for changes in ({"feature_id": "FEAT-other"}, {"expected_branch": "old"},
+                        {"branch": "wrong"}, {"expected_head": "0" * 40}):
+            with self.subTest(changes=changes):
+                self.assert_rejected(**changes)
+        with mock.patch.dict(os.environ, {"GIT_INDEX_FILE": str(self.repo / ".git/index")}):
+            self.assert_rejected()
+        copy = self.repo / "packages/app-copy"
+        shutil.copytree(self.target, copy)
+        before = self.state_bytes(root=copy)
+        self.assert_rejected(repo=copy)
+        self.assertEqual(self.state_bytes(root=copy), before)
+        self.assert_rejected(repo=self.target.parent)
+        self.assert_rejected(repo=self.target / ".." / self.sibling.name)
+
+    def test_rejects_symlinks_at_every_component_boundary(self) -> None:
+        alias = self.repo / "alias"
+        alias.symlink_to(self.target.parent, target_is_directory=True)
+        self.assert_rejected(repo=alias / self.target.name)
+        direct = self.repo / "direct"
+        direct.symlink_to(self.target, target_is_directory=True)
+        self.assert_rejected(repo=direct)
+        to_top = self.target / "to-top"
+        to_top.symlink_to(self.repo, target_is_directory=True)
+        self.assert_rejected(repo=to_top)
+        self.assert_rejected(repo=to_top / self.component)
+        for ref in (".sdlc-v1", ".sdlc-v1/context", self.state, self.product, self.engineering):
+            with self.subTest(ref=ref):
+                path = self.target / ref
+                saved = path.rename(self.base / "saved")
+                path.symlink_to(self.sibling / ref, target_is_directory=saved.is_dir())
+                try:
+                    self.assert_rejected()
+                finally:
+                    path.unlink()
+                    saved.rename(path)
+
+    def test_rejects_missing_or_escaping_context(self) -> None:
+        for ref in (self.product, self.engineering):
+            with self.subTest(ref=ref):
+                path = self.target / ref
+                saved = path.rename(self.base / "saved")
+                self.assert_rejected()
+                saved.rename(path)
+        state = lifecycle_state.load(self.target)
+        state["requirements"]["REQ-migrate"]["product_context_ref"] = ".sdlc-v1/context/../../other.md"
+        (self.target / self.state).write_text(json.dumps(state), encoding="utf-8")
+        self.assert_rejected()
+
+    def test_requires_regular_tracked_unstaged_stage_zero_entries_for_all_three_files(self) -> None:
+        for ref in (self.state, self.product, self.engineering):
+            relative = (self.component / ref).as_posix()
+            blob = self.git("rev-parse", "HEAD:" + relative).stdout.strip()
+            for change in ("removed", "staged", "unmerged"):
+                with self.subTest(ref=ref, change=change):
+                    self.git("update-index", "--force-remove", "--", relative)
+                    if change == "staged":
+                        self.git("update-index", "--add", "--cacheinfo", f"100755,{blob},{relative}")
+                    if change == "unmerged":
+                        entries = "".join(f"100644 {blob} {stage}\t{relative}\n" for stage in (1, 2, 3))
+                        subprocess.run(
+                            ["git", "-C", str(self.repo), "update-index", "--index-info"],
+                            input=entries, text=True, check=True, capture_output=True,
+                        )
+                    self.assert_rejected()
+                    self.git("read-tree", "HEAD")
+
+    def test_rejects_committed_symlink_even_with_regular_working_copy(self) -> None:
+        path = self.target / self.product
+        original = path.read_bytes()
+        path.unlink()
+        path.symlink_to("other.md")
+        self.git("add", "-u")
+        self.git("commit", "-m", "tracked link")
+        path.unlink()
+        path.write_bytes(original)
+        self.assert_rejected(expected_head=self.git("rev-parse", "HEAD").stdout.strip())
+
+    def test_external_alias_to_worktree_still_migrates_top_level_only(self) -> None:
+        alias = self.base / "top-alias"
+        alias.symlink_to(self.repo, target_is_directory=True)
+        before = self.state_bytes(root=self.target)
+        result = lifecycle_state.migrate_feature_branch(**dict(self.arguments, repo=alias))
+        self.assertEqual(result["repo_root"], str(self.repo.resolve()))
+        self.assertEqual(self.state_bytes(root=self.target), before)
+
+    def test_rejects_another_git_directory_claiming_the_same_worktree(self) -> None:
+        alternate = self.base / "alternate.git"
+        shutil.copytree(self.repo / ".git", alternate)
+        self.git("--git-dir", str(alternate), "config", "core.worktree", str(self.repo.resolve()))
+        redirect = self.target / ".git"
+        for module, attribute in ((lifecycle_state, "_read_descriptor"), (os, "fsync")):
+            original = getattr(module, attribute)
+
+            def redirect_after_call(descriptor: int) -> object:
+                result = original(descriptor)
+                redirect.write_text(f"gitdir: {alternate}\n", encoding="utf-8")
+                return result
+
+            with self.subTest(after=attribute), mock.patch.object(module, attribute, side_effect=redirect_after_call):
+                try:
+                    self.assert_rejected()
+                    self.assertTrue(redirect.exists())
+                finally:
+                    redirect.unlink(missing_ok=True)
+
+    def test_rechecks_checkout_after_lock_acquisition(self) -> None:
+        read = lifecycle_state._read_descriptor
+
+        def change_branch(descriptor: int) -> bytes:
+            self.git("symbolic-ref", "HEAD", "refs/heads/other")
+            return read(descriptor)
+
+        with mock.patch.object(lifecycle_state, "_read_descriptor", side_effect=change_branch) as changed:
+            self.assert_rejected()
+            changed.assert_called_once()
+
+    def test_rechecks_files_index_and_head_after_temp_file_sync(self) -> None:
+        sync = os.fsync
+        product = self.target / self.product
+
+        def intervene(descriptor: int) -> None:
+            sync(descriptor)
+            if change == "index":
+                self.git("update-index", "--force-remove", "--", str(self.component / self.engineering))
+            elif change == "state":
+                path = self.target / self.state
+                duplicate = self.base / "duplicate"
+                shutil.copy2(path, duplicate)
+                duplicate.replace(path)
+            elif change == "context":
+                product.write_text("edited during migration", encoding="utf-8")
+            elif change == "path":
+                product.unlink()
+                product.symlink_to(self.sibling / self.product)
+            else:
+                self.git("commit", "--allow-empty", "-m", "new HEAD")
+
+        for change in ("index", "state", "context", "path", "head"):
+            with self.subTest(change=change), mock.patch.object(os, "fsync", side_effect=intervene) as changed:
+                self.assert_rejected()
+                changed.assert_called_once()
+                self.git("read-tree", "HEAD")
+                self.git("--literal-pathspecs", "checkout", "--", str(self.component / self.product))
+
+    def test_interruption_before_and_after_replace(self) -> None:
+        with mock.patch.object(os, "replace", side_effect=OSError("interrupted")) as replace:
+            self.assert_rejected()
+            replace.assert_called_once()
+        with mock.patch.object(lifecycle_state, "_sync_directory", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "cannot-write-state"):
+                lifecycle_state.migrate_feature_branch(**self.arguments)
+        self.assertEqual(lifecycle_state.load(self.target)["features"]["FEAT-migrate"]["branch"],
+                         "feature/migrated")
+        self.assert_rejected()
+
+
 class LifecycleStateTest(LifecycleFixture):
-    def test_branch_maintenance_keeps_root_only_contract_in_legacy_layout(self) -> None:
+    """Contract tests for the pre-fingerprint lifecycle behaviors."""
+
+    def test_branch_maintenance_keeps_top_level_available_with_an_untracked_copy(self) -> None:
         self.prepare_branch_migration()
         component = self.repo / "component"
         shutil.copytree(self.repo / ".sdlc-v1", component / ".sdlc-v1")
         before = self.state_bytes(root=component)
-        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "branch-migration-repository-root-mismatch"):
+        with self.assertRaisesRegex(
+            lifecycle_state.LifecycleStateError, "branch-migration-component-files-must-be-tracked-and-unstaged",
+        ):
             lifecycle_state.migrate_feature_branch(**dict(self.migration_arguments(), repo=component))
         result = lifecycle_state.migrate_feature_branch(**self.migration_arguments())
         self.assertEqual(result["repo_root"], str(self.repo.resolve()))
         self.assertEqual(self.state_bytes(root=component), before)
+
+    def test_pending_migration_blocks_top_level_branch_maintenance(self) -> None:
+        self.prepare_branch_migration()
+        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
+        pending.write_text("pending", encoding="utf-8")
+        before = self.state_bytes()
+        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "repo-migration-pending"):
+            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
+        self.assertEqual(self.state_bytes(), before)
 
     def test_missing_tracked_component_blocks_branch_maintenance(self) -> None:
         self.prepare_branch_migration()
@@ -707,16 +1665,6 @@ class LifecycleStateTest(LifecycleFixture):
         self.assertIn("app/.SDLC-V1/STATE.JSON", json.dumps(error.exception.details))
         self.assertEqual(self.state_bytes(), before)
 
-    def test_pending_migration_blocks_branch_maintenance(self) -> None:
-        self.prepare_branch_migration()
-        pending = self.repo / ".git" / lifecycle_state._REPO_MIGRATION_PENDING
-        pending.write_text("pending", encoding="utf-8")
-        before = self.state_bytes()
-        with self.assertRaisesRegex(lifecycle_state.LifecycleStateError, "repo-migration-pending"):
-            lifecycle_state.migrate_feature_branch(**self.migration_arguments())
-        self.assertEqual(self.state_bytes(), before)
-
-    """Contract tests for the pre-fingerprint lifecycle behaviors."""
 
     def test_state_load_preserves_supported_timezone_spellings(self) -> None:
         self.prepare_requirement_timestamp_state()

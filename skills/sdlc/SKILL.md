@@ -41,7 +41,7 @@ Git 保存历史并负责跨 clone 同步。状态变化可以与相关文档或
 
 仅要求存量代码审计、体检或改进建议时，先进入 `sdlc-backlog` 的“存量代码审计来源”，按其中引用的方法只读分析；不因审计自动 init、创建 Requirement 或开始交付。已有 tracked 目标的查询、实现与正式评审仍服从当前阶段。选中维护结果并进入生命周期后，再执行下列初始化和项目测绘步骤。
 
-普通正文写入前取得工作树独占写权，以实际 Git 根对每个目标执行 `lifecycle_state.py --repo <根> check-write --path <相对根的目标>`；退出 0 且返回 `writable` 才继续，比较返回的路径身份并在身份、权限或布局变化时重查。无 `--path` 只证明当时的布局条件；返回后不持锁。具体检查和安全创建见[正文写入条件](references/lightweight-runtime.md#生命周期正文写入条件)。恢复已选 Feature 同样适用。
+普通正文写入前取得工作树独占写权，以实际 Git 根对每个目标执行 `lifecycle_state.py --repo <根> check-write --path <相对根的目标>`；退出 0 且返回 `writable` 才继续，比较返回的路径身份并在身份、权限或布局变化时重查。无 `--path` 只证明当时的布局条件；返回后不持锁。具体检查和安全创建见[正文写入条件](references/lightweight-runtime.md#生命周期正文写入条件)。恢复已选 Feature 同样适用。受控 `import-feature` 复制原文按[其独立前置条件](references/lightweight-runtime.md#52-从同仓另一工作树导入单项)执行，不授权人工绕过正文检查。
 
 恢复已选且未完成的 Feature 时直接按[阶段协议 §6](references/stage-agent-protocol.md#6-context-and-checkpoints)开始；以下通用启动步骤不先于该恢复路径执行。
 明确选中某个 Feature 且其交付或登记回执尚待核对时，即使投影已为 `released`、`next` 为 `done`，
@@ -124,9 +124,12 @@ record-release
 retract-release
 ```
 
+仅在同仓另一工作树保有独立在研项且目标组件缺少该项时，由获授权的主 Agent 按[单项导入](references/lightweight-runtime.md#52-从同仓另一工作树导入单项)执行 `import-feature` 并核对回执。它不属于阶段转换。
+
 `migrate-feature-branch` 是受控的 Feature 分支登记修正，不是普通阶段转换。仅在登记与实际开发
-worktree 不一致时使用；主 Agent 先按[开发分支登记迁移](references/lightweight-runtime.md#51-开发分支登记迁移)
-完成同一 Feature 写入者交接及迁移审计；确认混合布局无法写正文时，按该节使用既有外部交接证据。核对当前 `--help` 参数并执行迁移，再派发新的完整 brief。它不替代
+worktree 不一致时使用。用查询时的 `--repo` 明确选择 Git 顶层或已跟踪的组件，另行核对所在工作树的顶层、分支和 HEAD。
+主 Agent 先按[开发分支登记迁移](references/lightweight-runtime.md#51-开发分支登记迁移)
+完成同一 Feature 写入者交接及迁移审计；确认旧组件或混合布局无法写正文时，按该节使用既有外部交接证据。核对当前 `--help` 参数并执行迁移，再派发新的完整 brief。它不替代
 Task、validation、review 或 release 的转换。
 
 `revise-requirement` 只修改尚未绑定 Feature 的 `captured` Requirement；

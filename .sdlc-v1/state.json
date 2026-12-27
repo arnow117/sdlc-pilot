@@ -118,6 +118,96 @@
         "result": "pass"
       }
     },
+    "FEAT-component-branch-registration": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-27T11:09:16Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-component-branch-registration.engineering.md": "9e17ba01bb6576418a634ed501826c6305cc80d087ae013df5f83b1ea7a60a51",
+            ".sdlc-v1/context/REQ-component-branch-registration.product.md": "75d5996d28a0b91686ebde1ffdd6588bd4be36adde96bfd8547bb6f79573ce7d"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-13T01:29:31Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-component-branch-registration.engineering.md",
+      "id": "FEAT-component-branch-registration",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-component-branch-registration",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "in_progress",
+      "tasks": {
+        "TASK-component-branch-registration": {
+          "depends_on": [],
+          "id": "TASK-component-branch-registration",
+          "status": "done",
+          "title": "实现组件路径校验并完成回归",
+          "updated_at": "2026-12-13T01:45:57Z"
+        }
+      },
+      "updated_at": "2026-12-27T11:09:16Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
+    },
+    "FEAT-component-import": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-27T11:09:18Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-component-import.engineering.md": "4d63279e6293db21a8c0a07221ec30482eb61620720d602403c79c24eca932e8",
+            ".sdlc-v1/context/REQ-component-import.product.md": "d0ba3eb6e6a263cb37e487b2494739e310602d51e5dafd50e09abfe756c6e480"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-13T02:26:01Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-component-import.engineering.md",
+      "id": "FEAT-component-import",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-component-import",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "in_progress",
+      "tasks": {
+        "TASK-component-import": {
+          "depends_on": [],
+          "id": "TASK-component-import",
+          "status": "done",
+          "title": "实现单项定向导入并核验中断恢复",
+          "updated_at": "2026-12-13T02:44:42Z"
+        }
+      },
+      "updated_at": "2026-12-27T11:09:18Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
+    },
     "FEAT-dispatch-workload": {
       "branch": "codex/sdlc-dispatch-evolve",
       "created_at": "2026-10-25T10:51:15Z",
@@ -633,6 +723,52 @@
       "status": "released",
       "title": "可选 Claude 执行者与公共委托入口收敛",
       "updated_at": "2026-11-10T06:59:56Z"
+    },
+    "REQ-component-branch-registration": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-27T11:09:15Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-component-branch-registration.product.md": "75d5996d28a0b91686ebde1ffdd6588bd4be36adde96bfd8547bb6f79573ce7d"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-13T01:29:03Z",
+      "depends_on": [],
+      "description": "",
+      "domain": "tooling",
+      "feature_id": "FEAT-component-branch-registration",
+      "id": "REQ-component-branch-registration",
+      "priority": "P2",
+      "product_context_ref": ".sdlc-v1/context/REQ-component-branch-registration.product.md",
+      "status": "in_delivery",
+      "title": "支持已跟踪组件的 Feature 分支登记迁移",
+      "updated_at": "2026-12-27T11:09:15Z"
+    },
+    "REQ-component-import": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-27T11:09:18Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-component-import.product.md": "d0ba3eb6e6a263cb37e487b2494739e310602d51e5dafd50e09abfe756c6e480"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-13T02:25:34Z",
+      "depends_on": [],
+      "description": "",
+      "domain": "tooling",
+      "feature_id": "FEAT-component-import",
+      "id": "REQ-component-import",
+      "priority": "P2",
+      "product_context_ref": ".sdlc-v1/context/REQ-component-import.product.md",
+      "status": "in_delivery",
+      "title": "保留原记录的单项交接",
+      "updated_at": "2026-12-27T11:09:18Z"
     },
     "REQ-dispatch-workload": {
       "created_at": "2026-10-25T10:42:30Z",
