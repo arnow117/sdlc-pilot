@@ -1100,36 +1100,92 @@ def _component_staged_diff(
     ).returncode
 
 
+def _component_path_children(paths: set[PurePosixPath]) -> dict[PurePosixPath, dict[str, str]]:
+    """Map each selected parent to the exact spellings that may be traversed below it."""
+    children: dict[PurePosixPath, dict[str, str]] = {}
+    for path in paths:
+        for entry in (path, *path.parents):
+            if not entry.name:
+                continue
+            names = children.setdefault(entry.parent, {})
+            spelling = names.setdefault(entry.name.casefold(), entry.name)
+            if spelling != entry.name:
+                raise LifecycleStateError("branch-migration-component-path-ambiguous")
+    # Visit each directory before its children when checking Git and the filesystem.
+    return dict(sorted(children.items(), key=lambda item: (len(item[0].parts), item[0])))
+
+
+def _component_head_entries(
+    worktree: Path, head: str, children: Mapping[PurePosixPath, dict[str, str]],
+) -> set[str]:
+    trees = {PurePosixPath("."): head}
+    expected: set[str] = set()
+    for parent, names in children.items():
+        tree = trees.get(parent)
+        if tree is None:
+            continue
+        # Literal pathspecs hide aliases. List this level and only descend into selected directories.
+        result = _git(worktree, "--no-replace-objects", "ls-tree", "-z", tree)
+        if result.returncode:
+            raise LifecycleStateError("branch-migration-cannot-check-component-index")
+        for entry in result.stdout.split("\0")[:-1]:
+            metadata, _, name = entry.partition("\t")
+            spelling = names.get(name.casefold())
+            if spelling is None:
+                continue
+            if spelling != name:
+                raise LifecycleStateError("branch-migration-component-path-ambiguous")
+            mode, kind, oid = metadata.split()
+            path = parent / name
+            if path in children and kind == "tree":
+                trees[path] = oid
+            elif path not in children and kind == "blob" and mode in {"100644", "100755"}:
+                expected.add(f"{mode} {oid} 0\t{path.as_posix()}")
+            else:
+                raise LifecycleStateError("branch-migration-invalid-component-tree-entry")
+    return expected
+
+
 def _component_migration_files(
     worktree: Path, root: Path, head: str, product: str, engineering: str,
 ) -> dict[str, tuple[int, int, int, int]]:
     """Require exact stage-zero regular blobs identical to HEAD, allowing unstaged edits."""
-    prefix = root.relative_to(worktree)
+    prefix = PurePosixPath(root.relative_to(worktree).as_posix())
     refs = (f"{STATE_DIRECTORY}/{STATE_FILENAME}", product, engineering)
-    paths = {(prefix / ref).as_posix() for ref in refs}
-    index = _git(worktree, "--no-replace-objects", "--literal-pathspecs", "ls-files", "--stage", "-z", "--", *sorted(paths))
-    tree = _git(worktree, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", head, "--", *sorted(paths))
-    if index.returncode or tree.returncode:
+    paths = {prefix / ref for ref in refs}
+    children = _component_path_children(paths)
+    expected = _component_head_entries(worktree, head, children)
+    index = _git(worktree, "--no-replace-objects", "ls-files", "--stage", "-z")
+    if index.returncode:
         raise LifecycleStateError("branch-migration-cannot-check-component-index")
-    # Compare the full path as well as the mode and object ID. A pathspec can also match descendants.
-    expected = set()
-    for entry in tree.stdout.split("\0")[:-1]:
-        metadata, _, name = entry.partition("\t")
-        mode, kind, oid = metadata.split()
-        if name not in paths or kind != "blob" or mode not in {"100644", "100755"}:
-            raise LifecycleStateError("branch-migration-invalid-component-tree-entry")
-        expected.add(f"{mode} {oid} 0\t{name}")
-    if len(expected) != len(paths) or set(index.stdout.split("\0")[:-1]) != expected:
+
+    observed = set()
+    root_names = children[PurePosixPath(".")]
+    for entry in index.stdout.split("\0")[:-1]:
+        name = entry.partition("\t")[2]
+        if name.partition("/")[0].casefold() not in root_names:
+            continue
+        path = PurePosixPath(name)
+        for part in (path, *path.parents):
+            spelling = children.get(part.parent, {}).get(part.name.casefold())
+            if spelling is not None and spelling != part.name:
+                raise LifecycleStateError("branch-migration-component-path-ambiguous")
+            if part in paths:
+                observed.add(entry)
+    if len(expected) != len(paths) or observed != expected:
         raise LifecycleStateError("branch-migration-component-files-must-be-tracked-and-unstaged")
-    staged = _component_staged_diff(worktree, head, paths)
+    staged = _component_staged_diff(worktree, head, {path.as_posix() for path in paths})
     if staged == 1:
         raise LifecycleStateError("branch-migration-component-files-must-be-tracked-and-unstaged")
     if staged != 0:
         raise LifecycleStateError("branch-migration-cannot-check-component-index")
 
-    _state_file(root, require_exists=True)
-    _require_context_file(root, product, label="product-context")
-    _require_context_file(root, engineering, label="engineering-context")
+    for parent, names in children.items():
+        for name in names.values():
+            entry = _prose_entry(worktree / parent, name)
+            is_required_type = stat.S_ISDIR if parent / name in children else stat.S_ISREG
+            if entry is None or not is_required_type(entry.st_mode):
+                raise LifecycleStateError("branch-migration-invalid-component-path")
     return {ref: _context_file_identity(root, ref) for ref in (product, engineering)}
 
 
@@ -2016,11 +2072,23 @@ class _FeatureImport:
         self.req = _id(args.requirement_id, label="requirement-id")
         self.feat = _id(args.feature_id, label="feature-id")
         _text(args.reason, label="reason")
+        product = f"{STATE_DIRECTORY}/context/{self.req}.product.md"
+        engineering = f"{STATE_DIRECTORY}/context/{self.feat}.engineering.md"
+        checkpoint = f"{STATE_DIRECTORY}/checkpoints/{self.feat}.md"
         self.documents = {
-            f"{STATE_DIRECTORY}/context/{self.req}.product.md": args.product_sha256,
-            f"{STATE_DIRECTORY}/context/{self.feat}.engineering.md": args.engineering_sha256,
-            f"{STATE_DIRECTORY}/checkpoints/{self.feat}.md": args.checkpoint_sha256,
+            product: args.product_sha256,
+            engineering: args.engineering_sha256,
+            checkpoint: args.checkpoint_sha256,
         }
+        self.staged_names = {
+            self.state: STATE_FILENAME,
+            product: "product.md",
+            engineering: "engineering.md",
+            checkpoint: "checkpoint.md",
+        }
+
+    def stage_path(self, ref: str) -> Path:
+        return self.directory / self.staged_names[ref]
 
     def inputs(self) -> tuple[dict, dict]:
         a = self.args
@@ -2090,7 +2158,7 @@ class _FeatureImport:
             _import_check(not os.path.lexists(self.target / ref), "destination-exists")
         self.directory.mkdir(mode=0o700)
         _sync_directory(self.directory.parent)
-        staged = {ref: _import_stage(self.directory / Path(ref).name, raw)
+        staged = {ref: _import_stage(self.stage_path(ref), raw)
                   for ref, raw in {**data, self.state: after}.items()}
         manifest = {"operation": "import-feature", "at": _now(), "uid": os.getuid(), "inputs": inputs,
                     "directory": _import_directory(self.directory), "before": before, "staged": staged}
@@ -2109,7 +2177,7 @@ class _FeatureImport:
         _import_check(receipt["operation"] == "import-feature" and receipt["uid"] == os.getuid()
                       and receipt["directory"] == directory and receipt["inputs"] == inputs, "receipt-mismatch")
         self.check_directories()
-        allowed = {"receipt.json", STATE_FILENAME, *(Path(ref).name for ref in self.documents)}
+        allowed = {self.receipt.name, *self.staged_names.values()}
         _import_check(set(os.listdir(self.directory)) <= allowed, "foreign-receipt-files")
         return receipt
 
@@ -2118,7 +2186,7 @@ class _FeatureImport:
         unpublished = False
         for ref, digest in self.documents.items():
             dest = self.target / ref
-            stage = self.directory / dest.name
+            stage = self.stage_path(ref)
             existing = [path for path in (dest, stage) if os.path.lexists(path)]
             _import_check(existing and (not complete or existing == [dest]), "incomplete-documents")
             _import_check(not unpublished or existing == [stage], "invalid-publication-order")
@@ -2132,7 +2200,7 @@ class _FeatureImport:
         for ref in self.documents:
             self.check_files(receipt, complete=False)
             dest = self.target / ref
-            stage = self.directory / dest.name
+            stage = self.stage_path(ref)
             if not os.path.lexists(dest):
                 dest.parent.mkdir(mode=0o700, exist_ok=True)
                 self.check_directories()
@@ -2159,7 +2227,7 @@ class _FeatureImport:
                 _import_check(before, "target-digest")
                 digest = self.prepare(inputs, data, observed, self.merged(state, pair))
             receipt = self.inspect(inputs, digest)
-            stage = self.directory / STATE_FILENAME
+            stage = self.stage_path(self.state)
             after = receipt["staged"][self.state]
             if before:
                 expected = self.merged(state, pair)

@@ -654,11 +654,10 @@ class RepositoryRootSafetyTest(LifecycleFixture):
 
 
 
-class ComponentImportTest(LifecycleFixture):
+class ComponentImportFixture(LifecycleFixture):
     component = Path("packages/[app]*")
     state = ".sdlc-v1/state.json"
-    refs = (".sdlc-v1/context/REQ-new.product.md", ".sdlc-v1/context/FEAT-new.engineering.md",
-            ".sdlc-v1/checkpoints/FEAT-new.md")
+    feature_id = "FEAT-new"
 
     @staticmethod
     def digest(path):
@@ -671,6 +670,11 @@ class ComponentImportTest(LifecycleFixture):
         self.git("branch", "-m", "source")
         self.source = self.repo / self.component
         self.source.mkdir(parents=True)
+        self.refs = (
+            ".sdlc-v1/context/REQ-new.product.md",
+            f".sdlc-v1/context/{self.feature_id}.engineering.md",
+            f".sdlc-v1/checkpoints/{self.feature_id}.md",
+        )
         # Prepare the old component-scoped format; exercise actual maintenance without the patch.
         with mock.patch.object(lifecycle_state, "_require_normal_layout"):
             lifecycle_state.initialize(self.source)
@@ -681,16 +685,16 @@ class ComponentImportTest(LifecycleFixture):
             self.target = self.linked / self.component
             self.receipt = self.base / "receipt"
             product = self.context("REQ-new.product", root=self.source)
-            engineering = self.context("FEAT-new.engineering", root=self.source)
+            engineering = self.context(f"{self.feature_id}.engineering", root=self.source)
             lifecycle_state.capture_requirement(repo=self.source, requirement_id="REQ-new", title="New",
                                                 product_context_ref=product)
             lifecycle_state.mark_requirement_ready(repo=self.source, requirement_id="REQ-new")
-            lifecycle_state.start_feature(repo=self.source, requirement_id="REQ-new", feature_id="FEAT-new",
+            lifecycle_state.start_feature(repo=self.source, requirement_id="REQ-new", feature_id=self.feature_id,
                                           branch="source", engineering_context_ref=engineering)
-            lifecycle_state.add_task(repo=self.source, feature_id="FEAT-new", task_id="TASK-first", title="First")
-            lifecycle_state.set_task_status(repo=self.source, feature_id="FEAT-new", task_id="TASK-first",
+            lifecycle_state.add_task(repo=self.source, feature_id=self.feature_id, task_id="TASK-first", title="First")
+            lifecycle_state.set_task_status(repo=self.source, feature_id=self.feature_id, task_id="TASK-first",
                                             status="in_progress")
-            lifecycle_state.add_task(repo=self.source, feature_id="FEAT-new", task_id="TASK-next",
+            lifecycle_state.add_task(repo=self.source, feature_id=self.feature_id, task_id="TASK-next",
                                      title="Then", depends_on=["TASK-first"])
             (self.source / product).write_bytes(b"changed\r\n")
             checkpoint = self.source / self.refs[2]
@@ -703,7 +707,7 @@ class ComponentImportTest(LifecycleFixture):
             lifecycle_state.initialize(self.sibling)
         head = self.git("rev-parse", "HEAD").stdout.strip()
         self.args = ["--repo", str(self.target), "import-feature", "--source", str(self.source),
-                     "--requirement-id", "REQ-new", "--feature-id", "FEAT-new", "--reason", "handoff",
+                     "--requirement-id", "REQ-new", "--feature-id", self.feature_id, "--reason", "handoff",
                      "--source-branch", "source", "--target-branch", "destination",
                      "--source-head", head, "--target-head", head, "--receipt-dir", str(self.receipt),
                      "--source-state-sha256", self.digest(self.source / self.state),
@@ -722,6 +726,11 @@ class ComponentImportTest(LifecycleFixture):
             self.target_git / "index",
         ]
 
+    def resume(self):
+        return ["--resume", self.digest(self.receipt / "receipt.json")]
+
+
+class ComponentImportTest(ComponentImportFixture):
     def test_pending_migration_blocks_either_import_worktree(self):
         before = (self.source / self.state).read_bytes(), (self.target / self.state).read_bytes()
         for git_dir in (self.source_git, self.target_git):
@@ -733,9 +742,6 @@ class ComponentImportTest(LifecycleFixture):
             finally:
                 marker.unlink()
             self.assertEqual(((self.source / self.state).read_bytes(), (self.target / self.state).read_bytes()), before)
-
-    def resume(self):
-        return ["--resume", self.digest(self.receipt / "receipt.json")]
 
     def test_cli_preserves_projection_drift_and_isolation(self):
         paths = self.protected_paths()
@@ -1199,7 +1205,7 @@ for path in sys.argv[1:]:
 
     def test_rejects_target_drift_and_stage_replacement(self):
         self.interrupt_link(1)
-        stage = self.receipt / Path(self.refs[1]).name
+        stage = self.receipt / "engineering.md"
         stage.rename(self.base / "saved")
         shutil.copy2(self.base / "saved", stage)
         self.reject(*self.resume())
@@ -1246,6 +1252,81 @@ for path in sys.argv[1:]:
         self.assertIn("FEAT-new", lifecycle_state.load(self.target)["features"])
 
 
+class ComponentImportSameBasenameTest(ComponentImportFixture):
+    feature_id = "REQ-new.product"
+
+    def assert_imported(self, expected: dict, source_bytes: dict[Path, bytes]) -> None:
+        self.assertEqual(lifecycle_state.load(self.target), expected)
+        for ref in self.refs:
+            self.assertEqual((self.target / ref).read_bytes(), source_bytes[self.source / ref])
+            self.assertEqual((self.target / ref).stat().st_nlink, 1)
+        self.assertEqual({path: path.read_bytes() for path in source_bytes}, source_bytes)
+        self.assertEqual({path.name for path in self.receipt.iterdir()}, {"receipt.json"})
+
+    def expected_import(self) -> tuple[dict, dict[Path, bytes]]:
+        self.assertEqual(Path(self.refs[0]).name, Path(self.refs[2]).name)
+        protected = {path: path.read_bytes() for path in self.protected_paths()}
+        self.assertNotEqual(protected[self.source / self.refs[0]], protected[self.source / self.refs[2]])
+        expected = lifecycle_state.load(self.target)
+        source = lifecycle_state.load(self.source)
+        expected["requirements"]["REQ-new"] = source["requirements"]["REQ-new"]
+        expected["features"][self.feature_id] = dict(source["features"][self.feature_id], branch="destination")
+        return expected, protected
+
+    def test_cli_imports_documents_with_the_same_basename(self) -> None:
+        expected, protected = self.expected_import()
+        result = subprocess.run(self.cli, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["receipt_sha256"], self.resume()[1])
+        self.assert_imported(expected, protected)
+
+    def test_cli_resumes_and_confirms_documents_with_the_same_basename(self) -> None:
+        expected, protected = self.expected_import()
+        preimage = (self.target / self.state).read_bytes()
+        interrupt = """
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, sys.argv[1])
+import lifecycle_state
+
+link = os.link
+
+def interrupt_on_checkpoint(source, target, **kwargs):
+    link(source, target, **kwargs)
+    if Path(target).parent.name == "checkpoints":
+        os._exit(73)
+
+os.link = interrupt_on_checkpoint
+raise SystemExit(lifecycle_state.main(sys.argv[2:]))
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", interrupt, str(HERE), *self.args],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertEqual((self.target / self.state).read_bytes(), preimage)
+        checkpoint = self.target / self.refs[2]
+        self.assertEqual(checkpoint.stat().st_nlink, 2)
+        before_files = [(self.target / ref).stat().st_ino for ref in self.refs]
+
+        command = [*self.cli, *self.resume()]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(json.loads(result.stdout)["confirmed_only"])
+        self.assertEqual([(self.target / ref).stat().st_ino for ref in self.refs], before_files)
+        self.assert_imported(expected, protected)
+
+        paths = [self.target / ref for ref in (self.state, *self.refs)]
+        before = [(path.stat().st_ino, path.stat().st_mtime_ns) for path in paths]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["confirmed_only"])
+        self.assertEqual([(path.stat().st_ino, path.stat().st_mtime_ns) for path in paths], before)
+        self.assert_imported(expected, protected)
+
+
 class ComponentBranchMigrationTest(LifecycleFixture):
     component = Path("packages/[app]*")
     state = ".sdlc-v1/state.json"
@@ -1262,6 +1343,85 @@ class ComponentBranchMigrationTest(LifecycleFixture):
         self.git("add", ".")
         self.git("commit", "-m", "same Feature in three state roots")
         self.arguments = dict(self.migration_arguments(), repo=self.target)
+
+    def assert_cli_refuses_alias(self, reason: str, **overrides: object) -> None:
+        paths = [root / self.state for root in (self.repo, self.target, self.sibling)]
+        paths.append(self.repo / ".git/index")
+        before = [path.read_bytes() for path in paths]
+        command = [sys.executable, "-B", str(HERE / "lifecycle_state.py"), "--repo", str(self.target),
+                   "migrate-feature-branch"]
+        for key, value in dict(self.arguments, **overrides).items():
+            if key != "repo":
+                command.extend(["--" + key.replace("_", "-"), str(value)])
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(reason, result.stderr)
+        self.assertEqual([path.read_bytes() for path in paths], before)
+        self.assertFalse(list((self.target / ".sdlc-v1").glob(".state-*.json")))
+
+    def rename_by_case(self, path: Path) -> None:
+        temporary = self.base / "case-rename"
+        path.rename(temporary)
+        renamed = path.with_name(path.name.swapcase())
+        temporary.rename(renamed)
+        entries = os.listdir(path.parent)
+        self.assertNotIn(path.name, entries)
+        self.assertIn(renamed.name, entries)
+
+    def test_cli_refuses_case_alias_of_product_file_on_disk(self) -> None:
+        self.rename_by_case(self.target / self.product)
+        self.assert_cli_refuses_alias("prose-path-ambiguous")
+
+    def test_cli_refuses_case_alias_of_engineering_file_on_disk(self) -> None:
+        self.rename_by_case(self.target / self.engineering)
+        self.assert_cli_refuses_alias("prose-path-ambiguous")
+
+    def test_cli_refuses_case_alias_of_context_directory_on_disk(self) -> None:
+        self.rename_by_case((self.target / self.product).parent)
+        self.assert_cli_refuses_alias("prose-path-ambiguous")
+
+    def add_index_alias(self, relative: str, alias: str) -> None:
+        blob = self.git("rev-parse", f"HEAD:{relative}").stdout.strip()
+        self.git("-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", "100644", blob, alias)
+        entries = self.git("ls-files", "-z").stdout.split("\0")
+        self.assertIn(relative, entries)
+        self.assertIn(alias, entries)
+
+    def test_cli_refuses_case_alias_of_selected_file_in_index(self) -> None:
+        relative = self.component / self.product
+        self.add_index_alias(relative.as_posix(), relative.with_name(relative.name.swapcase()).as_posix())
+        self.assert_cli_refuses_alias("branch-migration-component-path-ambiguous")
+
+    def test_cli_refuses_case_alias_of_selected_file_in_head_alone(self) -> None:
+        relative = self.component / self.engineering
+        alias = relative.with_name(relative.name.swapcase()).as_posix()
+        self.add_index_alias(relative.as_posix(), alias)
+        self.git("commit", "-m", "duplicate engineering path in HEAD")
+        self.git("update-index", "--force-remove", "--", alias)
+        self.assertNotIn(alias, self.git("ls-files", "-z").stdout.split("\0"))
+        self.assertIn(alias, self.git("ls-tree", "-r", "--name-only", "-z", "HEAD").stdout.split("\0"))
+        self.assert_cli_refuses_alias(
+            "branch-migration-component-path-ambiguous", expected_head=self.git("rev-parse", "HEAD").stdout.strip(),
+        )
+
+    def test_cli_refuses_case_alias_of_context_parent_containing_other_file(self) -> None:
+        self.add_index_alias(
+            (self.component / self.product).as_posix(),
+            (self.component / ".sdlc-v1/CONTEXT/other.md").as_posix(),
+        )
+        self.assert_cli_refuses_alias("branch-migration-component-path-ambiguous")
+
+    def test_rechecks_exact_context_spelling_before_replace(self) -> None:
+        sync = os.fsync
+
+        def rename_after_sync(descriptor: int) -> None:
+            sync(descriptor)
+            self.rename_by_case(self.target / self.product)
+
+        with mock.patch.object(os, "fsync", side_effect=rename_after_sync) as changed:
+            self.assert_rejected(error="prose-path-ambiguous")
+            changed.assert_called_once()
 
     def test_unmerged_top_blocks_component_branch_maintenance(self) -> None:
         relative = ".sdlc-v1/state.json"
