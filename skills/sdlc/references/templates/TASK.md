@@ -37,7 +37,7 @@ context_refs: ["[填写：项目/产品/工程上下文路径]"]
 write_scope: ["[填写：允许写入的仓库相对路径]"]
 dependencies: ["[填写：已解决的前置条件或外部依赖]"]
 completion_conditions: ["[填写：实际检查 → 期望退出码及关键输出/行为；必要人工条件的观察判据与证据]"]
-required_verification: ["[填写：实现前按规划基线复核相关输入；本 Task 必需检查与证据引用]"]
+required_verification: ["[填写：实现前复核规划基线；本阶段必需检查，含已有测试的触发、观察与检错判据；适用的反例及逐项证据要求或已有引用]"]
 expected_result: [changed_files, commands, revision, workspace_status, context_updates, unresolved_items, requested_transitions]
 authorization: "[填写：已存在的授权，以及排除的外部操作]"
 supersedes: <brief identifier or none>

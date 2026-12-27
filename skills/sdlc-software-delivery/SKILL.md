@@ -26,6 +26,8 @@ description: >
 
 ## 输入
 
+从本入口开始规划时，先按 [Plan 的输入](../sdlc-plan/SKILL.md#输入)核对所需材料，包括接手存量项目时的定向查找。下列材料也供后续阶段使用。
+
 - ready Requirement 与 `product_context_ref`。
 - `.sdlc-v1/project.md`。
 - Feature 的 `engineering_context_ref`，若尚无则创建。
@@ -55,7 +57,7 @@ start-feature → add-task → set-task-status
 → record-validation → record-review → record-release
 ```
 
-1. 规划：在 [Plan 的复用评估](../sdlc-plan/SKILL.md#流程)中处理[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，把产品验收条件映射到设计和 Task，写入研发上下文；同时标明 usage 入口、故事和参数来源是否受影响。
+1. 规划：按 [Plan 流程](../sdlc-plan/SKILL.md#流程)规划，在复用评估中处理[技术取舍与关键假设](../sdlc/references/lifecycles/software-delivery.md#技术取舍与关键假设)，把产品验收条件映射到设计和 Task，写入研发上下文，同时标明 usage 入口、故事和参数来源是否受影响。
 2. 实现：依赖就绪的 Task 才开始；前置关系是传递的，整条路径上的前置 Task 全部完成才可开始。默认先写失败测试，再实现最小改动，并同步受影响的 usage 文档。
 3. 调试：用假设和最小实验定位问题，避免无依据地连续改动。
 4. 验证：运行与 diff 相符的检查；对于受影响的使用路径，按全局 usage 入口实际操作并记录范围，再把通过结果绑定到当前集成 commit。

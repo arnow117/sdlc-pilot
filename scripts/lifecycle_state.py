@@ -189,11 +189,12 @@ def _context_ref(value: object, *, label: str) -> str:
 
 def _require_context_file(root: Path, ref: str, *, label: str) -> None:
     current = root
-    for part in PurePosixPath(ref).parts:
-        current = current / part
-        if current.is_symlink():
-            raise LifecycleStateError(f"{label}-cannot-be-symlink:{ref}")
     try:
+        # is_symlink() can raise PermissionError before resolve() is reached.
+        for part in PurePosixPath(ref).parts:
+            current = current / part
+            if current.is_symlink():
+                raise LifecycleStateError(f"{label}-cannot-be-symlink:{ref}")
         resolved = current.resolve(strict=True)
         resolved.relative_to(root)
     except FileNotFoundError as exc:
@@ -227,12 +228,13 @@ def _read_context_bytes(root: Path, ref: str) -> bytes:
 def _read_verification_context_bytes(root: Path, ref: str) -> bytes | None:
     """Read one context file for a query; a vanished bound file is drift, not an error."""
     current = root
-    for part in PurePosixPath(ref).parts:
-        current = current / part
-        if current.is_symlink():
-            raise LifecycleStateError(f"context-cannot-be-symlink:{ref}")
-    path = current
     try:
+        # Treat errors from is_symlink() and stat() consistently.
+        for part in PurePosixPath(ref).parts:
+            current = current / part
+            if current.is_symlink():
+                raise LifecycleStateError(f"context-cannot-be-symlink:{ref}")
+        path = current
         info = os.stat(path)
     except FileNotFoundError:
         return None

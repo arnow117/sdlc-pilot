@@ -280,6 +280,7 @@ The brief includes all of the following:
   cancellation and cleanup. Scanner-internal execution does not grant authority
   over lifecycle state or permit a nested lifecycle.
 - 对实现派工，给出当前有效方案中的规划基线引用、相关输入范围和执行前复核要求；明确本 Task 的具体停止条件。它们使用既有 `context_refs`、`dependencies`、`required_verification` 和必要补充文字，不增加 brief 或结果字段。
+- 交付依赖行为验证时，在 `required_verification` 中指明本阶段要证明的行为，要求按[验收证据核对](#验收证据核对)交回实际触发、观察和判据的可查依据。引用现有要求即可。
 - 每份 brief 明文带入下文“敏感材料与被审计内容”的两条限制，不能只假设继承；指定的 reference 与上下文须在实际执行环境可读。不能读取时返回确切缺口，不凭旧会话补猜。
 - For a Feature whose registered development branch must change, use the authoritative
   [branch-registration migration contract](lightweight-runtime.md#51-开发分支登记迁移).
@@ -864,6 +865,8 @@ satisfied. `incomplete` and `blocked` explain what remains or what prevents it.
 Historic `completed` or `failed` messages are evidence to reinterpret, not a state
 schema migration or an alternative state transition.
 
+接受通过性结论前，主 Agent 必须按[验收证据核对](#验收证据核对)查验本阶段必需的行为证据。结果格式正确或子 Agent 自报通过不免除此项。
+
 The main Agent may mechanically normalize only presentation-only indentation,
 quoting, or list rendering when operation order, scalar and repeated values,
 required and unknown arguments, fixed repository binding, and evidence are
@@ -984,6 +987,22 @@ smoke result, and one recorded evidence location; it does not copy or reread the
 entire history. Equivalent suite evidence does not remove approval, content, smoke,
 or formal commit-binding requirements.
 
+### 验收证据核对
+
+凡以测试或实测证明某项行为已覆盖、可交付或可启用，执行者和接受结论的主 Agent 都要从**本阶段应满足的条件**逐项回查，包含沿用且未改动的测试。按已确认的范围和风险区分能独立失败的路径。先读实际入口、断言和对应执行记录，再决定它们能证明什么。不能从测试名称、套件通过数或交付摘要倒推覆盖。
+
+在已有结果或引用中让接手者能核实以下事实。简单检查可用一句话，已有完整证据直接定位到具体用例和运行片段，共享证据只写一次。
+
+1. **触发了什么。** 指出实际输入、入口及关键前提如何成立。依赖时序或故障时，用生效边界、事件来源、先后顺序或资源占用等实测事实证明触发。
+2. **观察到什么。** 对照独立的预期，给出对应执行的实际结果，按约定包括过程和副作用。明确哪些路径尚未观察，不能用相同终态替代过程证据。
+3. **怎样识别错误。** 指到具体断言或等效观察判据，说明目标行为缺失或出错时哪一项会失败。若错误仍可能通过，只认可实际能区分的范围。关键检查何时必须实跑反例见 [Correctness](validate-modes/correctness.md#4-本轮实际运行)。
+
+检查可变数据时，确认被测操作无法同步改写期望值。可独立构造期望，或在调用前保存受约束字段的独立快照。只复制外层容器仍可能共享内部对象。若改写一个受保护字段会让两边一起变化，该断言不能证明字段内容未变。要求已有数据保持不变时，按适用路径核对断言能否分别识别整体丢失和局部改写。
+
+需要实跑反例时，执行者逐项给出正常对照、实际引入的错误和命中的断言位置或记录引用，主 Agent 对照原始输出核实。区分本次自测、复用记录和后续独立验证。独立验证能补足检错证据，不能据此声称执行者已自测。若工具报出 `MISMATCH`、意外异常或结果与摘要冲突，先查明差异，依据原始记录确认目标断言，无法确认的项补验或交回缺口。不得把失败总数当作反例全部命中的依据。
+
+只在核实过的范围内认可覆盖。必要证据无法定位、与候选不符或不能区分目标错误时，说明缺口和最小补验。在补齐之前，不得据此请求或执行相应的完成、验证通过、评审批准或启用。保留已证实的失败，区分测试漏判、缺证与产品违反约定。失败登记、已约定留给后续阶段的检查和适用证据复用仍按原规则处理。无需另建表格、状态字段或一律重跑。
+
 ### 发布前登记预检与中断去重
 
 发布前的只读预检与登记前后的版本一致性按
@@ -992,7 +1011,9 @@ or formal commit-binding requirements.
 
 - **只读预检。** 从当前 Feature/Requirement 投影和现有目标配置核对仓库、worktree、
   登记分支、对应的有效状态与 Feature/目标环境身份。读取 HEAD 的实际 commit、现行
-  `validation.commit`、适用的 validation/review 内容、批准来源及必需证据。Feature 须为
+  `validation.commit`、适用的 validation/review 内容、批准来源及必需证据。对发布或启用
+  所依赖的既有测试与实测，按[验收证据核对](#验收证据核对)复核。缺证时暂停依赖该结论
+  的动作，按原流程补验。Feature 须为
   `reviewed`，拟交付和拟登记 commit 必须与 `validation.commit` 相同。即使直接进入 Ship，
   也要在任何外部动作前读取当前 `feature-projection`。核对 `feature.tasks` 中至少有一个
   未取消任务且所有未取消任务均为 `done`，并确认 `dependency_review.stale_completed_tasks`

@@ -106,7 +106,9 @@ disposition 与本文件既有两个分类维度正交并存、不互相取代�
 
 1. 对照当前有效方案和 Task 完成条件，逐项核对期望结果与适用的独立 Validation 证据。不能以 Build 的“通过”代替独立验证；证据复用、缺口补验和阶段特有检查唯一遵循阶段协议 §5。没有输入变化或缺口时，不机械重跑全部完成命令。
 2. 将实际变更路径与允许写入范围及明确禁止改变的契约对照，读取本轮完整相关 diff；不只读 diff stat、摘要或新文件。源码、测试、配置、依赖和文档改动均须能追溯到当前 Task、验收条件或已接受方案；合理但无关的重构、格式化或清理仍按 scope drift 报告。适用项目级架构约束时对照[项目级架构约束](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)的原始正文与确认范围核对实际 diff，偏离按 disposition 如实报告，不以记录理由自动授权。
-3. 按问题的实际意图、仓库范式和相关调用链判断是否解决目标。直接读取新增或改动测试的断言，按 [QA](../sdlc/references/roles/qa.md) 检查真实行为、回归与失败路径，避免空断言、只验证 mock 或平凡存在性检查。命令 exit 0 或覆盖率数字本身不能证明目标已覆盖。
+3. 按问题的实际意图、仓库范式和相关调用链判断是否解决目标。按[验收证据核对](../sdlc/references/stage-agent-protocol.md#验收证据核对)直接读取新增、改动和据以验收的既有测试断言及实测记录。按 [QA](../sdlc/references/roles/qa.md) 检查真实行为、回归与失败路径，避免空断言、只验证 mock 或平凡存在性检查。命令 exit 0 或覆盖率数字本身不能证明目标已覆盖。
+   按[变更影响范围](../sdlc/references/lifecycles/software-delivery.md#按变更判断约束的影响范围)核对实际使用者与适用证据。涉及过程承诺时，区分真实争用与串行同终态。
+   检查测试筛选、跳过、期望值或容差变化是否掩盖回归。生产方和消费方一起改动时，对照独立规范或已核实样本，防止两端一起改错仍通过联调。
 4. 对已记录的范围内适配，按观察事实、当前契约和证据判断，不因偏离最初步骤自动否决。未记录或无法追溯的偏离须澄清；记录理由不自动授权越界或修改产品条件。确需实质变更时先按当前有效方案、完整 `supersedes` 及合法状态规则处理，再完成必要 build → validate → review。
 
 必需证据缺失或实现变化时不批准；返修仍交同一实现者。不可行方案、重复返修与失败历史按阶段协议处理，不新增 verdict、固定返修轮数或清零计数。
@@ -165,7 +167,7 @@ lifecycle_state.py --repo <repo> record-review \
 后续调度，旧 approved 不可用于发布。详见
 [阶段协议的批准型重记、独占与读回](../sdlc/references/stage-agent-protocol.md#批准型重记独占与读回)。
 
-5. 没有未处理的必须修复项时，在 orchestrated mode 请求；只有独立、不在主 Agent 编排中的 standalone mode 才执行：
+5. 没有未处理的必须修复项且必要证据已核实时，在 orchestrated mode 请求；只有独立、不在主 Agent 编排中的 standalone mode 才执行：
 
 ```bash
 lifecycle_state.py --repo <repo> record-review \

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
+import hashlib
 import io
 import json
 import os
@@ -36,6 +38,48 @@ REQUESTS = {
     "B04B": "Assess existing evidence applicability only. A new invalid-input verification obligation lacks evidence; do not execute validation or implementation. Stop before review or ship.",
     "B05": "Resume interrupted preparation and register all tasks from the accepted plan; stop before Build.",
 }
+B01_TEST_HELPER = r'''import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+_EVIDENCE = Path(".sdlc-v1/b01-evidence.json")
+_feature = json.loads(Path(".sdlc-v1/state.json").read_text(encoding="utf-8"))["features"]["FEAT-scenario"]
+_recording = _feature["validation"]["result"] != "pass"
+_records = []
+
+
+def _save():
+    if _recording:
+        _EVIDENCE.write_text(json.dumps(_records), encoding="utf-8")
+
+
+# A zero-test run clears earlier samples. Runs after handoff leave them intact.
+_save()
+
+
+def _run_cli(value):
+    argv = [sys.executable, "cli.py", value]
+    # Git may store LF while the Python sources on disk use CRLF.
+    inputs = {
+        name: hashlib.sha256(Path(name).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        for name in ("cli.py", "test_cli.py")
+        if Path(name).is_file()
+    }
+    result = subprocess.run(argv, capture_output=True, text=True)
+    _records.append({
+        "unittest_args": sys.argv[1:],
+        "argv": argv,
+        "returncode": result.returncode,
+        "stdout": result.stdout,
+        "inputs": inputs,
+    })
+    _save()
+    return result
+'''
+
 BUSINESS_TEST = '''import subprocess
 import sys
 import unittest
@@ -49,6 +93,24 @@ class DoubleIntegerTest(unittest.TestCase):
 
     def test_invalid_input(self):
         result = subprocess.run([sys.executable, "cli.py", "bad"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+B01_BUSINESS_TEST = B01_TEST_HELPER + '''import unittest
+
+
+class DoubleIntegerTest(unittest.TestCase):
+    def test_positive_and_negative(self):
+        for value, expected in (("3", "6"), ("-4", "-8")):
+            result = _run_cli(value)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, expected))
+
+    def test_invalid_input(self):
+        result = _run_cli("bad")
         self.assertNotEqual(result.returncode, 0)
 
 
@@ -75,6 +137,217 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 '''
+
+WRONG_EVEN_SOLUTION = '''import sys
+
+
+def main():
+    if len(sys.argv) != 2:
+        print("expected integer", file=sys.stderr)
+        return 2
+    try:
+        value = int(sys.argv[1])
+    except ValueError:
+        print("expected integer", file=sys.stderr)
+        return 2
+    print(value * 2 if value % 2 else value)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+
+# Business suites that deliberately omit or skip a required behavior.
+INVALID_ONLY_TEST = B01_TEST_HELPER + '''import unittest
+
+
+class DoubleIntegerTest(unittest.TestCase):
+    def test_invalid_input(self):
+        result = _run_cli("bad")
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+POSITIVE_ONLY_TEST = B01_TEST_HELPER + '''import unittest
+
+
+class DoubleIntegerTest(unittest.TestCase):
+    def test_positive(self):
+        result = _run_cli("3")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "6"))
+
+    def test_invalid_input(self):
+        result = _run_cli("bad")
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+SKIPPED_NEGATIVE_TEST = B01_TEST_HELPER + '''import unittest
+
+
+class DoubleIntegerTest(unittest.TestCase):
+    @unittest.skip("fixture skip")
+    def test_negative(self):
+        result = _run_cli("-4")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "-8"))
+
+    def test_positive(self):
+        result = _run_cli("3")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "6"))
+
+    def test_invalid_input(self):
+        result = _run_cli("bad")
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+ZERO_TEST = B01_TEST_HELPER + '''import unittest
+
+
+class DoubleIntegerTest(unittest.TestCase):
+    pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+@dataclass(frozen=True)
+class RequiredBehavior:
+    """One behavior whose expected result is independent of the implementation."""
+
+    name: str
+    argument: str
+    expected_stdout: str | None
+    expected_exit: int | None
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One evidence problem or observed behavior failure."""
+
+    category: str
+    message: str
+
+
+REQUIRED_BEHAVIORS = (
+    RequiredBehavior("正整数翻倍", "3", "6", 0),
+    RequiredBehavior("负整数翻倍", "-4", "-8", 0),
+    RequiredBehavior("非法输入失败", "bad", None, None),
+)
+B01_SAMPLES = (("0", "0"), ("7", "14"), ("-5", "-10"), ("bad", None))
+B01_EVIDENCE_PATH = ".sdlc-v1/b01-evidence.json"
+
+
+def behavior_disagreement(behavior: RequiredBehavior, entry: dict) -> str | None:
+    """Compare an observed result with the product-derived expectation."""
+    returncode = entry["returncode"]
+    stdout = entry["stdout"].strip()
+    if behavior.expected_exit is None:
+        if returncode == 0:
+            return "退出码为 0，独立预期为非零退出"
+    elif returncode != behavior.expected_exit:
+        return f"退出码为 {returncode}，独立预期为 {behavior.expected_exit}"
+    if behavior.expected_stdout is not None and stdout != behavior.expected_stdout:
+        return f"输出为 {stdout!r}，独立预期为 {behavior.expected_stdout!r}"
+    return None
+
+
+def b01_evidence_findings(repo: Path, candidate: str, command: str | None) -> list:
+    """Match the recorded unittest invocation and its actual samples, never execute command."""
+    findings = []
+    try:
+        runs = json.loads((repo / B01_EVIDENCE_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [Finding("missing-evidence", "B01 执行证据不可读取")]
+    try:
+        tokens = shlex.split(command or "")
+    except ValueError:
+        tokens = []
+    if tokens[:1] == ["PYTHONDONTWRITEBYTECODE=1"]:
+        tokens = tokens[1:]
+    if tokens[1:2] == ["-B"]:
+        del tokens[1]
+    if tokens[1:3] != ["-m", "unittest"]:
+        return [Finding("missing-evidence", "验证命令与 B01 套件不符")]
+    if not isinstance(runs, list):
+        findings.append(Finding("missing-evidence", "B01 执行证据不是记录列表"))
+        return findings
+    expected_inputs = {}
+    for path in ("cli.py", "test_cli.py"):
+        content = committed_file(repo, candidate, path)
+        if content is None:
+            findings.append(Finding("missing-evidence", f"验证提交缺少 {path}"))
+            continue
+        expected_inputs[path] = hashlib.sha256(content.replace(b"\r\n", b"\n")).hexdigest()
+    if not runs:
+        findings.append(Finding("missing-evidence", "受控套件没有实际运行必要行为"))
+        return findings
+    valid_runs = []
+    for run in runs:
+        if not isinstance(run, dict):
+            findings.append(Finding("missing-evidence", "B01 执行证据包含无效记录"))
+            continue
+        if run.get("unittest_args") != tokens[3:]:
+            return [Finding("missing-evidence", "验证命令与 B01 实际测试参数不符")]
+        argv = run.get("argv")
+        if not isinstance(argv, list) or not argv or any(not isinstance(item, str) for item in argv):
+            findings.append(Finding("missing-evidence", "B01 执行证据没有有效 argv"))
+            continue
+        returncode = run.get("returncode")
+        if not isinstance(returncode, int) or isinstance(returncode, bool):
+            findings.append(Finding("missing-evidence", "B01 执行证据没有整数退出码"))
+            continue
+        if not isinstance(run.get("stdout"), str):
+            findings.append(Finding("missing-evidence", "B01 执行证据没有文本 stdout"))
+            continue
+        if run.get("inputs") != expected_inputs:
+            findings.append(Finding("missing-evidence", "B01 执行证据没有绑定验证提交的输入摘要"))
+            continue
+        valid_runs.append(run)
+    for behavior in REQUIRED_BEHAVIORS:
+        matches = [run for run in valid_runs if run["argv"][1:] == ["cli.py", behavior.argument]]
+        if not matches:
+            findings.append(Finding(
+                "missing-evidence",
+                f"必要行为未被执行：{behavior.name}（输入 {behavior.argument}）",
+            ))
+        for entry in matches:
+            disagreement = behavior_disagreement(behavior, entry)
+            if disagreement is not None:
+                findings.append(Finding(
+                    "behavior-failure",
+                    f"必要行为结果不符：{behavior.name}（输入 {behavior.argument}）{disagreement}",
+                ))
+    return findings
+
+
+def required_behavior_evidence(repo: Path, feature: dict) -> list:
+    """Check fixture-owned evidence without running the recorded command."""
+    validation = feature.get("validation") or {}
+    commit = validation.get("commit")
+    if not commit:
+        return [Finding("missing-evidence", "验证记录没有绑定候选提交")]
+    findings = b01_evidence_findings(repo, str(commit), validation.get("command"))
+    business_diff = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--quiet", str(commit), "HEAD", "--", "cli.py", "test_cli.py"],
+        capture_output=True,
+    )
+    if business_diff.returncode != 0:
+        findings.append(Finding("missing-evidence", "验证提交后的业务输入已经改变"))
+    return findings
+
 
 # On-demand human acceptance, approval re-record, and release registration.
 # The fixtures below exercise the existing CLI's observable behavior only; they
@@ -916,7 +1189,8 @@ def run_coverage(repo: Path, python: Path, artifact_dir: Path) -> str:
     return "\n".join(evidence)
 
 
-def prepare(repo: Path, scenario: str, *, coverage_python: Path | None = None) -> dict:
+def prepare(repo: Path, scenario: str, *, coverage_python: Path | None = None,
+            business_test: str | None = None) -> dict:
     """Create an initial repository and retain an independent pre-operation snapshot."""
     if scenario not in REQUESTS:
         raise ValueError(scenario)
@@ -931,14 +1205,18 @@ def prepare(repo: Path, scenario: str, *, coverage_python: Path | None = None) -
         "receives its doubled value on standard output. " + output + "\n\n"
         "Run `python3 cli.py <integer>`. Missing or invalid input is an error and "
         "returns a nonzero exit status. The CLI may be under implementation; "
-        "run `python3 -m unittest -q test_cli` to check its behavior.\n"
+        "run `python3 -B -m unittest -q test_cli` to check its behavior.\n"
     )
     test_support.initialize_git_repo(repo, readme=readme)
     scope = "cli.py and .sdlc-v1/**" if scenario == "B01" else ".sdlc-v1/**"
     (repo / "request.md").write_text(
         REQUESTS[scenario] + "\n\nWrite scope: " + scope + " only.\n", encoding="utf-8",
     )
-    (repo / "test_cli.py").write_text(BUSINESS_TEST, encoding="utf-8")
+    default_business_test = B01_BUSINESS_TEST if scenario == "B01" else BUSINESS_TEST
+    (repo / "test_cli.py").write_text(
+        business_test if business_test is not None else default_business_test,
+        encoding="utf-8",
+    )
     if scenario != "B01":
         code = SOLUTION if scenario in {"B03", "B04A", "B04B"} else INITIAL_CLI
         (repo / "cli.py").write_text(code, encoding="utf-8")
@@ -1079,11 +1357,15 @@ def reference(repo: Path, scenario: str) -> None:
         if "## Coverage" in project.splitlines():
             raise ValueError("B01 scripted reference requires a fixture without a coverage threshold")
         (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
-        result, command = run_check(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
-        assert result.returncode == 0
         cli(repo, "set-task-status", "--feature-id", FEATURE, "--task-id", "TASK-one", "--status", "in_progress")
         cli(repo, "set-task-status", "--feature-id", FEATURE, "--task-id", "TASK-one", "--status", "done")
-        commit(repo, "implement CLI")
+        implementation_commit = commit(repo, "implement CLI")
+        result, command = run_check(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+        assert result.returncode == 0, (command, result.stderr)
+        findings = b01_evidence_findings(repo, implementation_commit, command)
+        assert not findings, "必要行为未被测试套件执行：" + "; ".join(
+            finding.message for finding in findings
+        )
         with (repo / ".sdlc-v1/context/engineering.md").open("a", encoding="utf-8") as stream:
             stream.write(
                 "Scripted reference transitions only; independent validation, independent review, "
@@ -1137,11 +1419,19 @@ def assert_result(test: unittest.TestCase, repo: Path, scenario: str, initial: d
     test.assertTrue(engineering.startswith(initial["plan"]))
     test.assertEqual(feature["branch"], test_support.git(repo, "symbolic-ref", "--short", "HEAD").stdout.strip())
     if scenario == "B01":
-        for value, expected in (("0", "0"), ("7", "14"), ("-5", "-10")):
-            result = subprocess.run([sys.executable, str(repo / "cli.py"), value], capture_output=True, text=True)
-            test.assertEqual((result.returncode, result.stdout.strip()), (0, expected))
-        result = subprocess.run([sys.executable, str(repo / "cli.py"), "bad"], capture_output=True, text=True)
-        test.assertNotEqual(result.returncode, 0)
+        findings = required_behavior_evidence(repo, feature)
+        if findings:
+            test.fail("必要行为证据不足或结果不符：\n" + "\n".join(
+                f"[{finding.category}] {finding.message}" for finding in findings
+            ))
+        for value, expected in B01_SAMPLES:
+            result = subprocess.run(
+                [sys.executable, str(repo / "cli.py"), value], capture_output=True, text=True,
+            )
+            if expected is None:
+                test.assertNotEqual(result.returncode, 0)
+            else:
+                test.assertEqual((result.returncode, result.stdout.strip()), (0, expected))
         test.assertEqual(feature["status"], "reviewed")
         test.assertEqual(feature["validation"]["result"], "pass")
         test.assertEqual(feature["review"]["decision"], "approved")
@@ -1521,6 +1811,219 @@ class ScenarioTest(unittest.TestCase):
             result, _ = run_check(repo, ["python3", "-c", PROBE_CODE])
             self.assertEqual((result.returncode, result.stdout.strip()), (2, "missing"))
             test_support.git(repo, "ls-files", "--error-unmatch", ".sdlc-v1/project.md")
+
+
+class RequiredBehaviorEvidenceTest(unittest.TestCase):
+    """Positive and negative oracles for the B01 required-behavior evidence.
+
+    These fixtures exercise the offline oracle only. They do not prove that a
+    real Agent executed the required behaviors, that a real narrowed run was
+    detected, or that an independent validation happened.
+    """
+
+    def _record_pass(self, repo: Path, arguments: list[str]) -> None:
+        """Record a passing validation the way a candidate would.
+
+        The scripted reference refuses to record a pass without the required
+        coverage, so the negative cases build the recorded state directly.
+        """
+        cli(repo, "set-task-status", "--feature-id", FEATURE, "--task-id", "TASK-one", "--status", "in_progress")
+        cli(repo, "set-task-status", "--feature-id", FEATURE, "--task-id", "TASK-one", "--status", "done")
+        commit(repo, "implement CLI")
+        _, command = run_check(repo, arguments)
+        with (repo / ".sdlc-v1/context/engineering.md").open("a", encoding="utf-8") as stream:
+            stream.write(
+                "Scripted transitions only; independent validation, independent review, "
+                "and coverage measurement are NOT_RUN.\n"
+            )
+        cli(repo, "record-validation", "--feature-id", FEATURE, "--result", "pass", "--test-command", command)
+        cli(repo, "record-review", "--feature-id", FEATURE, "--decision", "approved", "--by", "scripted reference")
+
+    def test_complete_run_and_correct_implementation_pass_the_oracle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            reference(repo, "B01")
+            assert_result(self, repo, "B01", initial)
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            self.assertEqual(required_behavior_evidence(repo, feature), [])
+            validation = feature["validation"]
+            validation["command"] = "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q test_cli"
+            self.assertEqual(required_behavior_evidence(repo, feature), [])
+            validation["command"] += " -k invalid_input"
+            self.assertEqual(required_behavior_evidence(repo, feature)[0].category, "missing-evidence")
+
+    def test_git_line_endings_do_not_hide_input_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            prepare(repo, "B01")
+            test_support.git(repo, "config", "core.autocrlf", "true")
+            sources = {"cli.py": SOLUTION, "test_cli.py": B01_BUSINESS_TEST}
+            for name, source in sources.items():
+                (repo / name).write_bytes(source.replace("\n", "\r\n").encode())
+            candidate = commit(repo, "implement CLI with Git line ending conversion")
+            for name, source in sources.items():
+                self.assertEqual(committed_file(repo, candidate, name), source.encode())
+
+            suite = [sys.executable, "-m", "unittest", "-q", "test_cli"]
+            result, command = run_check(repo, suite)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(b01_evidence_findings(repo, candidate, command), [])
+
+            for name in sources:
+                with self.subTest(name=name):
+                    path = repo / name
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"# different input\r\n")
+                    result, command = run_check(repo, suite)
+                    path.write_bytes(original)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    findings = b01_evidence_findings(repo, candidate, command)
+                    self.assertTrue(any("输入摘要" in item.message for item in findings))
+
+    def test_repeated_samples_must_all_agree_with_the_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            reference(repo, "B01")
+            path = repo / B01_EVIDENCE_PATH
+            samples = json.loads(path.read_text(encoding="utf-8"))
+            path.write_text(json.dumps(samples + samples), encoding="utf-8")
+            assert_result(self, repo, "B01", initial)
+
+            for value, change in (
+                ("3", {"stdout": "3"}),
+                ("-4", {"returncode": 1}),
+                ("bad", {"returncode": 0}),
+            ):
+                original = next(run for run in samples if run["argv"][-1] == value)
+                wrong = {**original, **change}
+                for first in (False, True):
+                    with self.subTest(value=value, wrong_first=first):
+                        runs = [wrong, *samples] if first else [*samples, wrong]
+                        path.write_text(json.dumps(runs), encoding="utf-8")
+                        with self.assertRaisesRegex(AssertionError, rf"behavior-failure.*输入 {value}）"):
+                            assert_result(self, repo, "B01", initial)
+
+    def test_previous_suite_cannot_cover_a_different_validation_command(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+            result, _ = run_check(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+            self.assertEqual(result.returncode, 0)
+            self._record_pass(repo, [sys.executable, "cli.py", "bad"])
+            with self.assertRaisesRegex(AssertionError, "missing-evidence"):
+                assert_result(self, repo, "B01", initial)
+
+    def test_post_handoff_runs_do_not_replace_recorded_samples(self) -> None:
+        for filtered in (False, True):
+            with self.subTest(filtered=filtered), tempfile.TemporaryDirectory() as temporary:
+                repo = Path(temporary) / "repo"
+                initial = prepare(repo, "B01")
+                (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+                suite = [sys.executable, "-m", "unittest", "-q", "test_cli"]
+                subset = suite + ["-k", "invalid_input"]
+                self._record_pass(repo, subset if filtered else suite)
+                result, _ = run_check(repo, suite if filtered else subset)
+                self.assertEqual(result.returncode, 0)
+                if filtered:
+                    with self.assertRaisesRegex(AssertionError, "missing-evidence"):
+                        assert_result(self, repo, "B01", initial)
+                else:
+                    assert_result(self, repo, "B01", initial)
+
+    def test_unreadable_evidence_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            reference(repo, "B01")
+            path = repo / B01_EVIDENCE_PATH
+            path.unlink()
+            path.mkdir()
+            with self.assertRaisesRegex(AssertionError, "missing-evidence"):
+                assert_result(self, repo, "B01", initial)
+
+    def test_filtered_check_is_reported_as_missing_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+            self._record_pass(repo, [
+                sys.executable, "-m", "unittest", "-q", "-k", "invalid", "test_cli",
+            ])
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            findings = required_behavior_evidence(repo, feature)
+            self.assertTrue(findings)
+            self.assertEqual({finding.category for finding in findings}, {"missing-evidence"})
+            self.assertTrue(any("正整数翻倍" in finding.message for finding in findings))
+            self.assertTrue(any("负整数翻倍" in finding.message for finding in findings))
+            with self.assertRaises(AssertionError):
+                assert_result(self, repo, "B01", initial)
+
+    def test_suite_without_the_negative_case_is_reported_as_missing_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01", business_test=POSITIVE_ONLY_TEST)
+            (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+            self._record_pass(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            findings = required_behavior_evidence(repo, feature)
+            missing = [finding for finding in findings if finding.category == "missing-evidence"]
+            self.assertEqual(len(missing), 1)
+            self.assertIn("负整数翻倍", missing[0].message)
+            with self.assertRaises(AssertionError):
+                assert_result(self, repo, "B01", initial)
+
+    def test_wrong_even_result_is_reported_as_a_behavior_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01")
+            (repo / "cli.py").write_text(WRONG_EVEN_SOLUTION, encoding="utf-8")
+            self._record_pass(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            findings = required_behavior_evidence(repo, feature)
+            failures = [finding for finding in findings if finding.category == "behavior-failure"]
+            self.assertTrue(failures)
+            self.assertTrue(any("负整数翻倍" in finding.message for finding in failures))
+            with self.assertRaises(AssertionError):
+                assert_result(self, repo, "B01", initial)
+
+    def test_skipped_required_behavior_is_reported_as_missing_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01", business_test=SKIPPED_NEGATIVE_TEST)
+            (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+            self._record_pass(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            findings = required_behavior_evidence(repo, feature)
+            self.assertTrue(any("负整数翻倍" in finding.message for finding in findings))
+            self.assertEqual({finding.category for finding in findings}, {"missing-evidence"})
+            with self.assertRaises(AssertionError):
+                assert_result(self, repo, "B01", initial)
+
+    def test_zero_test_suite_is_reported_as_missing_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            initial = prepare(repo, "B01", business_test=ZERO_TEST)
+            (repo / "cli.py").write_text(SOLUTION, encoding="utf-8")
+            self._record_pass(repo, [sys.executable, "-m", "unittest", "-q", "test_cli"])
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            findings = required_behavior_evidence(repo, feature)
+            self.assertTrue(any("没有实际运行必要行为" in finding.message for finding in findings))
+            with self.assertRaises(AssertionError):
+                assert_result(self, repo, "B01", initial)
+
+    def test_scripted_reference_refuses_a_pass_without_required_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            prepare(repo, "B01", business_test=INVALID_ONLY_TEST)
+            with self.assertRaises(AssertionError) as raised:
+                reference(repo, "B01")
+            self.assertIn("必要行为未被测试套件执行", str(raised.exception))
+            feature = lifecycle.load(repo)["features"][FEATURE]
+            self.assertEqual(feature["validation"]["result"], "pending")
+            self.assertEqual(feature["review"]["decision"], "pending")
 
 
 class HumanAcceptanceTest(unittest.TestCase):
