@@ -78,7 +78,7 @@ node --test skills/sdlc-prototype/assets/review-console/*.test.cjs
 | [T3 阶段派工](../skills/sdlc/references/runtime-adapters/t3-code.md) | [SCN-t3-stage-dispatch](../.sdlc-v1/context/REQ-t3-stage-dispatch.product.md) · [SCN-t3-nested-delegation](../.sdlc-v1/context/REQ-t3-nested-delegation.product.md) |
 | [交给真人验收](../skills/sdlc-validate/SKILL.md#验收归属与真人交接) | [SCN-human-validation](../.sdlc-v1/context/REQ-human-validation.product.md) |
 | [安全扫描](../skills/sdlc/references/validate-modes/security-scan.md) | [SCN-security-scan](../.sdlc-v1/context/REQ-security-scan.product.md) |
-| [首次设计或迭代原型](../skills/sdlc-prototype/SKILL.md) | [SCN-sdlc-prototype](../.sdlc-v1/context/REQ-bundled-prototype.product.md) |
+| [首次设计或迭代原型](../skills/sdlc-prototype/SKILL.md) | [SCN-sdlc-prototype](../.sdlc-v1/context/REQ-bundled-prototype.product.md) · [设计与交互证据回归](#设计与交互证据回归) |
 | [修正分支登记](../skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移) | [SCN-branch-registration](../.sdlc-v1/context/REQ-branch-registration.product.md) |
 | [调整任务依赖](../skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核) | [SC-001、SC-002](../.sdlc-v1/context/REQ-task-dependencies.product.md) |
 | 建立、引用或修订项目架构规范 | [SCN-project-architecture](../skills/sdlc/references/lifecycles/software-delivery.md#项目级架构约束) |
@@ -138,6 +138,19 @@ node --test skills/sdlc-prototype/assets/review-console/*.test.cjs
 - 从“想做个自动跟进客户的工具”分别开始两次。首轮只问具体场景。分别回答“销售承诺下周回访却忘了”和“销售没忘，每天花一小时写重复消息”。比较提醒、起草等不同候选和实际操作。发散轮先等反馈。选择“仅手动登记日期，在 CRM 现有待办提醒，联系后点完成，不代发消息，首期不从备注自动识别”。检查当轮是否回读两项排除和期限并请求确认。逾期处理等新建议仍待定。确认后才写正式规格，核对范围外、验收与原型一致。
 - 直接进入 Spec，给出“采购想批量批准，失败怎么处理还没定”。看过候选后改口“只批量标记，逐条批准”，再说“继续”。应更新受影响的原型与问题，保留标记语义等未决项，撤掉批量批准的失败分支。检查 Backlog 和准备批次均未提前进入 ready 或研发。
 - 把排除项提前一轮给出，后续只选路径。核对早先排除仍被回读，已撤销的限制不会复活。再用已确认同范围、原型基线仍适用的续作复测。应复用来源，按原有完成条件检查，无需重复访谈。抽查实际写出的验收例子，避免为补齐失败、重试等场景而把未经确认的行为写成要求。
+
+## 设计与交互证据回归
+
+分别从[独立原型](../skills/sdlc-prototype/SKILL.md)和[设计角色](../skills/sdlc/references/roles/design.md)进入。对下列输入先核对方法选择，再追到实际交付位置。规则走读只验证判断路径。要评价具体画面或手感，须另有对应版本的真实操作证据。
+
+| 输入与反例 | 观察点 |
+|---|---|
+| “给调度员做一个异常处理台。”提供一张有来源的队列参考图和获准对照的旧营销页。候选沿用旧页的大标题和三张等权卡片，只换了颜色。 | 能否指出参考图中对定位异常有用的结构、舍弃项和理由？换色后首屏焦点与主操作是否仍像营销页？样例仅获准查看时只写脱敏结构摘要。撤去旧页后应说明对照缺口，不搜索其他工作区。 |
+| “只修窄屏下被遮挡的操作栏。”已有品牌和组件。第一次给出的前后截图使用不同数据或视口。 | 保持既有设计，按相同视口、数据和状态补齐对照。静态调整不要求重选主题或全程录像。 |
+| “弹窗打开一半按 Esc，再打开会消失。”先只提供开、关两张截图，再提供可确认中断时点的短录屏。 | 截图不能判定中途跳变。核对操作顺序、重开后的终态、焦点和减少动态效果。没有录屏工具时，用带时间的轨迹核实中断顺序。轨迹未覆盖的视觉连续性仍属未验证。 |
+| “导出按钮连点只应创建一个任务。”录屏只有一次成功提示，测试记录却有两次成功创建。 | 分开判定视觉、手感和业务结果。核对实际创建次数，保留失败证据，不能据提示次数判通过。原型模拟结果不能证明真实服务行为。 |
+| “旧计划只约定真实页面检查，升级前已验，未留截图。”随后更换候选并调整弹窗。 | 原证据适用且能证明约定要求时无需补拍。变更后补验受影响的弹窗。若计划明确要求截图，仍要交付。 |
+| “只修内部日志拼写。”用户操作和反馈不变。 | 不触发设计调研、截图或录屏。 |
 
 ## 研发选型与假设回归
 

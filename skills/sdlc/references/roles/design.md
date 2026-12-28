@@ -1,8 +1,8 @@
 ---
 role: design
 triggers: ["web/**", "components/**", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss", "**/*.swift", "**/*.kt", "**/*.dart", "mobile/**", "ios/**", "android/**", "**/*.html", "design-system.md", "DESIGN.md"]
-distilled-from: [gstack/review/design-checklist, web/design-quality, design-ux-architect, design-ux-researcher, design-persona-walkthrough, google-labs/design.md]
-updated: 2026-08-10
+distilled-from: [gstack/review/design-checklist, web/design-quality, design-ux-architect, design-ux-researcher, design-persona-walkthrough, google-labs/design.md, agshinrajabov/no-slop-design, emilkowalski/skills]
+updated: 2026-12-28
 ---
 
 # design 角色卡
@@ -14,6 +14,8 @@ updated: 2026-08-10
 
 当 [sdlc-prototype 包内适配](../integrations/product-prototype.md) 的唯一选择策略要求时，使用独立原型方法。它不替代 Impeccable、当前 stage
 或 SDLC 状态归属。
+
+下表和渲染检查引用包内视觉规范的具体小节。只取当前阶段适用的方法，不因此启动原型制作或重选已确认的风格。
 
 ## 关注点
 
@@ -52,7 +54,7 @@ updated: 2026-08-10
 3. 用键盘走关键流程，检查焦点顺序与焦点可见性。
 4. 检查颜色对比、触控目标和 reduced motion。
 5. 双主题项目分别检查明暗主题。
-6. 对视觉缺陷保存必要的 before / target / after 证据。
+6. 按[关键屏与交互证据](../../../sdlc-prototype/references/visual-system.md#关键屏与交互证据)核对关键屏截图、涉及时间顺序的短录屏或等效证据，并核实任务结果。记录对比基线、实际观察与缺口，必要时保留 before / target / after 证据。
 
 没有浏览器或设备能力时，只做静态检查，将渲染项标 `INFERRED` 并给出人工步骤。
 
@@ -68,11 +70,11 @@ updated: 2026-08-10
 
 | 阶段 | design 视角 |
 |---|---|
-| product-design / spec | 明确体验方向、surface 模式、信息架构、关键旅程和可访问性要求；仅在适用时用原型澄清未定交互，复用既有确认，只补体验缺口。 |
-| plan | 把确认的体验与项目设计系统转成 Task、验收条件和验证策略。 |
-| build | 检查 token、语义结构、交互状态和响应式实现；UI 编辑前遵守适配中引用的 `craft-floor`。 |
-| validate | 借用技术检查维度并在 e2e 中运行真实页面或设备检查；实际未运行的项目明确标为 `INFERRED`。 |
-| review | 对 UI diff 做只读的设计与可访问性检查；默认借用 critique 判断维度，不称为完整 critique。 |
+| product-design / spec | 明确体验方向、surface 模式、信息架构、关键旅程和可访问性要求。新定方向或整体改版时按[真实参考与构图对照](../../../sdlc-prototype/references/visual-system.md#真实参考与构图对照)记录来源与取舍，复用既有确认。 |
+| plan | 把确认的体验与项目设计系统转成 Task、验收条件和验证策略，选定关键状态、对照基线和需观察的操作顺序。 |
+| build | 检查 token、语义结构、交互状态和响应式实现，按[反馈、动效与键盘](../../../sdlc-prototype/references/visual-system.md#反馈动效与键盘)处理连续操作。UI 编辑前遵守适配中引用的 `craft-floor`。 |
+| validate | 在 e2e 中运行真实页面或设备检查，按渲染检查分开判断画面、手感和任务结果。实际未运行的项目明确标为 `INFERRED`。 |
+| review | 只读核对 UI diff、设计取舍、可访问性和本版实测证据。区分观察到的回归与缺证。默认借用 critique 判断维度，不称为完整 critique。 |
 
 ## 记录方式
 
@@ -80,7 +82,7 @@ updated: 2026-08-10
 `.sdlc-v1/context/<REQ>.product.md`。Feature 阶段的正式验证和 review 证据进入当前
 `.sdlc-v1/context/<FEAT>.engineering.md`：
 
-- `## Validation` / `### Design`：断点、旅程、键盘、对比度、截图引用和限制。
+- `## Validation` / `### Design`：断点、旅程、键盘、对比度、截图、适用录屏或等效证据的引用、结果和限制。共用证据直接引用 E2E 的归档位置。
 - `## Review` / `### Design`：文件与行、类别、严重级别、证据等级和建议修复。
 
 原型、测试 runner 的截图或 trace 可留在项目约定产物目录并由相应上下文引用，不复制为并行报告。角色不定义进度字段；外层 `sdlc-validate` 或 `sdlc-review` 汇总后分别调用 `record-validation` 或 `record-review`。

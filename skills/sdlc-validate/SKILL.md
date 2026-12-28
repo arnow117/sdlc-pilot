@@ -119,6 +119,7 @@ orchestrated mode 返回 `incomplete` 和空的 `requested_transitions`；standa
 1. 确认所有非取消 Task 均为 `done`。
 2. 读取 [`Global usage-document, story, and parameter contract`](../sdlc/references/lifecycles/software-delivery.md#11-global-usage-document-story-and-parameter-contract)，并为受影响的故事按当前文档选择代表目标、参数来源和实际操作证据。
 3. 按“验收归属与真人交接”确定每条验收条件由谁验证，再根据 [`role-routing.md`](../sdlc/references/role-routing.md) 选择验证方式，并读取对应 `validate-modes/*.md`。
+   选中 `design` 时，依照[设计角色](../sdlc/references/roles/design.md)和已确认的验收条件，分别核对当前候选的关键画面、交互过程和实际任务结果。复用仍适用的证据，说明各自能支持的结论。设计与 E2E 检查可引用同一份产物。
    选择 `security-scan` 时按其契约检查实际执行、版本、范围、原生产物和未覆盖项；需要 Codex Security 时读取其适配说明，不能以依赖探针或 dry-run 代替扫描。
    准备检查资源前，若会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型磁盘资产），按唯一的
    [验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理。

@@ -92,6 +92,7 @@ Feature 特有发现留在工程上下文，产品行为更新产品上下文；
 
    涉及 Web 或 App 用户旅程时，测试策略遵循 [Web 验证约束](../sdlc/references/validate-modes/e2e.md#web) 或
    [App 验证约束](../sdlc/references/validate-modes/e2e.md#app)，将缺失的测试、环境及产物归档准备纳入有界 Task。
+   涉及关键界面或交互时，按[设计角色](../sdlc/references/roles/design.md)把已确认的设计取舍映射到代表场景，提前明确截图对照的基线、需要录屏的操作和可独立核对的任务结果。
 
    派工、催补、调试和重跑日志不追加到当前有效方案；最终验证和验收证据使用现有独立章节或引用。
    复杂交互和边界按[图示辅助对齐](../sdlc/references/lifecycles/software-delivery.md#图示辅助对齐)表达并核对场景，
