@@ -35,6 +35,7 @@ description: 从需求、PRD 或已有 HTML 创建和迭代可交互的产品交
 - 制作管理平台：读 [platform.md](references/platform.md)。
 - 创建或修改交互：读 [interaction-contract.md](references/interaction-contract.md)，统一状态、模拟数据与迭代方式。
 - 新定方向或整体改版：先按[真实参考与构图对照](references/visual-system.md#真实参考与构图对照)说明取舍，再形成产品的 token、版式与组件状态约定。已有设计的局部修改沿用原约定。
+- 组件行为有疑问，或需在开发前比较关键原型时，按[组件行为与独立盲评](references/visual-system.md#组件行为与独立盲评)查阅相应规范、给出可复验建议。
 - 设计操作反馈时读[反馈、动效与键盘](references/visual-system.md#反馈动效与键盘)。验证关键界面时按[关键屏与交互证据](references/visual-system.md#关键屏与交互证据)分别核对画面、手感和任务结果。
 - 新的产品界面尚无已确认设计，或用户明确要求风格灵感：读 [hallmark-catalog.md](references/hallmark-catalog.md)，用随包目录中的 Hallmark 风格目录给出三个可预览候选；它不是新的 skill、全局样式或页面生成器。
 - 用户要优化已有项目的 UI、看看某个页面哪里乱、精修存量界面：读 [unslop-refinement.md](references/unslop-refinement.md)，按其中的存量精修路径与关键屏交付约定执行。
