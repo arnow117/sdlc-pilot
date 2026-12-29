@@ -2,12 +2,14 @@
 role: design
 triggers: ["web/**", "components/**", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss", "**/*.swift", "**/*.kt", "**/*.dart", "mobile/**", "ios/**", "android/**", "**/*.html", "design-system.md", "DESIGN.md"]
 distilled-from: [gstack/review/design-checklist, web/design-quality, design-ux-architect, design-ux-researcher, design-persona-walkthrough, google-labs/design.md, agshinrajabov/no-slop-design, emilkowalski/skills]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # design 角色卡
 
 设计视角检查设计意图、体验、可用性、视觉品质和可访问性。组件性能与状态管理归 client-dev。
+
+需要作出或复验界面取舍时，先按[项目设计方法](../../../sdlc-prototype/references/visual-system.md#项目设计方法)核对适用的偏好。复用已确认的结论和证据。
 
 当前任务选择 `design` 后，按 [Impeccable 可选适配](../integrations/impeccable.md) 检查和使用该可选方法。Impeccable
 不可用时，继续执行本卡、项目设计系统、现有组件库和真实 E2E；不阻断阶段，也不重复安装提醒。

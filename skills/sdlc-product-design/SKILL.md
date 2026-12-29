@@ -47,7 +47,7 @@ state。缺少会改变范围的产品决定时返回问题，不猜测推进。
    [sdlc-prototype 包内适配](../sdlc/references/integrations/product-prototype.md)，按其唯一选择策略得出使用原型方法、
    复用已确认足够的基线、说明依据后跳过三者之一，并把判断与依据写回既有产品上下文或当前 brief。召回不依赖用户点名
    该技能，也不推迟到设计结束后；不要求所有需求都产出 HTML。编排模式下沿用 brief 已给出的判断与写权范围。
-2. 方向对齐：读取已验证的长期目标/产品来源，只引用与本 Requirement 有关的约束；没有来源时明确记录缺口。
+2. 方向对齐：读取已验证的长期目标/产品来源，只引用与本 Requirement 有关的约束；没有来源时明确记录缺口。涉及界面取舍时，方案形成前按[项目设计方法](../sdlc-prototype/references/visual-system.md#项目设计方法)核对已有决定与偏好。
 3. 问题发现：确认用户痛点、现状、结果和不做什么。在现有需求陈述中写明本期向谁交付什么、由谁负责到哪一步。接收者与最终使用者不同时，说明各自要完成的事。已有交付约定可直接引用，仅补本期变化。按[尽早处理实质产品选择](../sdlc/references/lifecycles/product-design.md#尽早处理实质产品选择)和
    [阶段协议的判断边界](../sdlc/references/stage-agent-protocol.md#judgment-boundary)处理需由人决定的事项，包括尚无确认来源或
    明确委托的实质主观视觉方向。可先展示候选，依赖选择的验收待确认。需要外部事实时按[调研上下文](../sdlc/references/research-context.md)
