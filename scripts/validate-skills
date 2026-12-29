@@ -144,38 +144,39 @@ for expected in \
 done
 ok "长期上下文协作约束已检查"
 
-echo "== 7. Project-level architecture constraint references =="
-# One checker for reference presence and anchor reachability of the shared
-# subsection; the same function runs on temporary fixture copies below so a
-# removed reference or unreachable anchor is rejected without editing the
-# real working tree.
-check_arch_constraint_refs() {
-  local shared=$1
-  shift
-  PYTHONDONTWRITEBYTECODE=1 python3 - "$shared" "$@" <<'PY'
+echo "== 7. Shared software-delivery section references =="
+check_shared_section_refs() {
+  PYTHONDONTWRITEBYTECODE=1 python3 - "$@" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-shared = Path(sys.argv[1]).resolve()
-scanned = [Path(p) for p in sys.argv[2:]]
+required_anchor, shared_path, *source_paths = sys.argv[1:]
+shared = Path(shared_path).resolve()
 
 def slug(text):
     return re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
 
+def reference_text(path):
+    text = path.read_text(encoding="utf-8")
+    # Templates keep authoring instructions in comments removed on export.
+    if path.parent.name == "templates":
+        return text
+    return re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
+
 anchors = set()
-for line in shared.read_text(encoding="utf-8").splitlines():
+for line in reference_text(shared).splitlines():
     heading = re.match(r"^#{1,6}\s+(.*?)\s*$", line)
     if heading:
         anchors.add(slug(heading.group(1)))
 
 errors = []
-required_anchor = "项目级架构约束"
 if required_anchor not in anchors:
     errors.append(f"{shared}: 缺少共享小节锚点 #{required_anchor}")
 
-for path in scanned:
-    text = path.read_text(encoding="utf-8")
+for source in source_paths:
+    path = Path(source)
+    text = reference_text(path)
     has_required_reference = False
     for url in re.findall(r"\]\(([^)]+)\)", text):
         if "#" not in url:
@@ -197,8 +198,8 @@ if errors:
 PY
 }
 
-arch_shared="$REF/lifecycles/software-delivery.md"
-arch_expected=(
+delivery_shared="$REF/lifecycles/software-delivery.md"
+delivery_common_refs=(
   "$ROOT/sdlc-software-delivery/SKILL.md"
   "$ROOT/sdlc-onboard/SKILL.md"
   "$ROOT/sdlc-plan/SKILL.md"
@@ -206,67 +207,81 @@ arch_expected=(
   "$ROOT/sdlc-validate/SKILL.md"
   "$ROOT/sdlc-review/SKILL.md"
   "$REF/templates/PROJECT.md"
-  "$REF/templates/ENGINEERING.md"
   "README.md"
-  "$arch_shared"
 )
-if check_arch_constraint_refs "$arch_shared" "${arch_expected[@]}"; then
+architecture_anchor="项目级架构约束"
+handover_anchor="12-克隆后迭代与自测"
+if check_shared_section_refs "$architecture_anchor" "$delivery_shared" \
+  "${delivery_common_refs[@]}" "$REF/templates/ENGINEERING.md" "$delivery_shared"; then
   ok "项目级架构约束引用与共享小节锚点已检查"
 else
   err "项目级架构约束引用缺失或共享小节锚点不可达"
 fi
+if check_shared_section_refs "$handover_anchor" "$delivery_shared" \
+  "${delivery_common_refs[@]}" "$ROOT/sdlc-ship/SKILL.md" "$REF/validate-modes/correctness.md"; then
+  ok "克隆后迭代与自测的阶段、PROJECT 模板与共享小节引用已检查"
+else
+  err "克隆后迭代与自测引用缺失或共享小节锚点不可达"
+fi
 
-arch_fixture=$(mktemp -d "${TMPDIR:-/tmp}/sdlc-arch-refs.XXXXXX") || {
-  err "无法创建项目级架构约束引用测试临时目录"
-  arch_fixture=""
+delivery_fixture=$(mktemp -d "${TMPDIR:-/tmp}/sdlc-delivery-refs.XXXXXX") || {
+  err "无法创建共享交付小节引用测试临时目录"
+  delivery_fixture=""
 }
-if [ -n "$arch_fixture" ]; then
-  trap 'rm -rf "$arch_fixture"' EXIT
-  mkdir -p "$arch_fixture/sdlc-build" "$arch_fixture/sdlc/references/lifecycles" "$arch_fixture/sdlc/references/templates"
-  cp "$arch_shared" "$arch_fixture/sdlc/references/lifecycles/software-delivery.md"
-  cp "$ROOT/sdlc-build/SKILL.md" "$arch_fixture/sdlc-build/SKILL.md"
-  cp "$REF/templates/PROJECT.md" "$arch_fixture/sdlc/references/templates/PROJECT.md"
+if [ -n "$delivery_fixture" ]; then
+  trap 'rm -rf "$delivery_fixture"' EXIT
+  fixture_shared="$delivery_fixture/sdlc/references/lifecycles/software-delivery.md"
+  fixture_stage_dir="$delivery_fixture/sdlc-build"
+  fixture_stage="$fixture_stage_dir/SKILL.md"
+  fixture_project="$delivery_fixture/sdlc/references/templates/PROJECT.md"
+  mkdir -p "$(dirname "$fixture_shared")" "$fixture_stage_dir" "$(dirname "$fixture_project")"
+  cp "$delivery_shared" "$fixture_shared"
+  cp "$ROOT/sdlc-build/SKILL.md" "$fixture_stage"
+  cp "$REF/templates/PROJECT.md" "$fixture_project"
 
-  if check_arch_constraint_refs \
-    "$arch_fixture/sdlc/references/lifecycles/software-delivery.md" \
-    "$arch_fixture/sdlc-build/SKILL.md" \
-    "$arch_fixture/sdlc/references/templates/PROJECT.md"; then
-    ok "项目级架构约束引用正例已执行"
-  else
-    err "项目级架构约束引用正例失败"
-  fi
+  for anchor in "$architecture_anchor" "$handover_anchor"; do
+    if check_shared_section_refs "$anchor" "$fixture_shared" "$fixture_stage" "$fixture_project"; then
+      ok "#$anchor 引用正例已执行"
+    else
+      err "#$anchor 引用正例失败"
+    fi
 
-  # Retain the labels and surrounding prose: only remove the required links.
-  python3 - "$arch_fixture/sdlc-build/SKILL.md" "$arch_fixture/sdlc-build/missing-ref.md" <<'PY'
+    missing_ref="$fixture_stage_dir/missing-ref.md"
+    bad_anchor="$fixture_stage_dir/bad-anchor.md"
+    hidden_ref="$fixture_stage_dir/hidden-ref.md"
+    if ! python3 - "$anchor" "$fixture_stage" "$missing_ref" "$bad_anchor" "$hidden_ref" <<'PY'
 from pathlib import Path
 import re
 import sys
 
-source = Path(sys.argv[1]).read_text(encoding="utf-8")
-without_links = re.sub(
-    r"\[([^\]]+)\]\([^)]*software-delivery\.md#项目级架构约束\)",
-    r"\1",
-    source,
-)
-Path(sys.argv[2]).write_text(without_links, encoding="utf-8")
+anchor, stage_path, missing_ref, bad_anchor, hidden_ref = sys.argv[1:]
+source = Path(stage_path).read_text(encoding="utf-8")
+link = re.compile(r"\[([^\]]+)\]\(([^)]*software-delivery\.md)#" + re.escape(anchor) + r"\)")
+Path(missing_ref).write_text(link.sub(r"\1", source), encoding="utf-8")
+Path(hidden_ref).write_text(link.sub(r"<!-- \g<0> -->", source), encoding="utf-8")
+# Keep the valid link so only the extra broken fragment can fail this case.
+Path(bad_anchor).write_text(link.sub(r"\g<0> [错链](\2#不存在的锚点)", source), encoding="utf-8")
 PY
-  if check_arch_constraint_refs \
-    "$arch_fixture/sdlc/references/lifecycles/software-delivery.md" \
-    "$arch_fixture/sdlc-build/missing-ref.md"; then
-    err "删除必要引用的反例未被拒绝"
-  else
-    ok "删除必要引用反例已拒绝"
-  fi
-
-  sed 's/#项目级架构约束/#不存在的锚点/' \
-    "$arch_fixture/sdlc-build/SKILL.md" > "$arch_fixture/sdlc-build/bad-anchor.md"
-  if check_arch_constraint_refs \
-    "$arch_fixture/sdlc/references/lifecycles/software-delivery.md" \
-    "$arch_fixture/sdlc-build/bad-anchor.md"; then
-    err "失效目标锚点的反例未被拒绝"
-  else
-    ok "失效目标锚点反例已拒绝"
-  fi
+    then
+      err "#$anchor 无法构造引用反例"
+      continue
+    fi
+    if check_shared_section_refs "$anchor" "$fixture_shared" "$missing_ref"; then
+      err "#$anchor 删除必要引用的反例未被拒绝"
+    else
+      ok "#$anchor 删除必要引用反例已拒绝"
+    fi
+    if check_shared_section_refs "$anchor" "$fixture_shared" "$hidden_ref"; then
+      err "#$anchor 仅注释中有引用的反例未被拒绝"
+    else
+      ok "#$anchor 仅注释中有引用的反例已拒绝"
+    fi
+    if check_shared_section_refs "$anchor" "$fixture_shared" "$bad_anchor"; then
+      err "#$anchor 失效目标锚点的反例未被拒绝"
+    else
+      ok "#$anchor 失效目标锚点反例已拒绝"
+    fi
+  done
 fi
 
 echo "== 8. Stage agent orchestration =="
@@ -354,7 +369,7 @@ checkpoint_fixture=$(mktemp -d "${TMPDIR:-/tmp}/sdlc-checkpoint-shape.XXXXXX") |
   checkpoint_fixture=""
 }
 if [ -n "$checkpoint_fixture" ]; then
-  trap 'rm -rf "$checkpoint_fixture" "$arch_fixture"' EXIT
+  trap 'rm -rf "$checkpoint_fixture" "$delivery_fixture"' EXIT
 
   cp "$REF/templates/CHECKPOINT.md" "$checkpoint_fixture/valid.md"
   if check_checkpoint_shape "$checkpoint_fixture/valid.md"; then

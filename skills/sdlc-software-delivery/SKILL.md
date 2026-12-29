@@ -16,6 +16,7 @@ description: >
 规划、实现与评审还按当前阶段加载其中的
 [`§2 项目级架构约束`](../sdlc/references/lifecycles/software-delivery.md#项目级架构约束)：
 建立或复用项目级架构规范、阶段检查与例外/修订的唯一方法在该小节，各阶段入口只在自身触发时加载它，本技能不复制其规则。
+开发与自测入口按各阶段加载[克隆后迭代与自测](../sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)。
 
 ## Orchestrated mode
 

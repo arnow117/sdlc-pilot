@@ -37,7 +37,8 @@ distilled-from:
 
 ### 1. 发现现有命令
 
-优先使用 `project.md` 已记录命令，再根据语言卡和仓库配置核对。若发现项目实际命令与 `project.md` 不一致，先实际运行确认，
+验证[克隆后迭代与自测](../lifecycles/software-delivery.md#12-克隆后迭代与自测)时，先按普通仓库入口实跑，单独记录结果。
+常规回归优先使用 `project.md` 已记录命令，再根据语言卡和仓库配置核对。若发现项目实际命令与 `project.md` 不一致，先实际运行确认，
 再把不一致事实作为候选交主 Agent，由主 Agent 按既有 onboard 刷新流程交给 `sdlc-onboard` 的指定写者处理；
 correctness 自身不直接改写 `project.md`，也不登记 lifecycle 状态。
 

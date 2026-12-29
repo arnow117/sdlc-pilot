@@ -62,6 +62,8 @@ $sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限
 
 尚未纳入跟踪的小型、局部、可逆修改，可以直接实现并验证。已有跟踪项、明确要求完整交付的工作，以及涉及跨端协作、公共协议、持久化或并发恢复的变更，按对应阶段推进。[阶段选择规则](skills/sdlc/SKILL.md#2-入口)
 
+交付时默认检查接手者能否仅凭业务仓库和项目依赖继续开发并自测。优先复用项目指南和命令，必要时随 Git 交付轻量项目技能。[克隆后迭代与自测](skills/sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)
+
 需要你判断的产品选择、真实体验或外部授权，会在相应步骤交给你确认。Agent 可以自行验证的部分，会按已确认的范围继续推进。[产品设计](skills/sdlc-product-design/SKILL.md) · [软件交付](skills/sdlc-software-delivery/SKILL.md)
 
 ## 进度与交接

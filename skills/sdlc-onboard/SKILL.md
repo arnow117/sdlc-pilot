@@ -33,6 +33,7 @@ description: >
    - 启动入口、路由、CLI、数据入口；
    - 测试、构建、类型检查和部署命令；
    - 目录约定、项目指令、敏感区域和已知风险。
+   - 按[克隆后迭代与自测](../sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)索引稳定开发入口、已有项目技能和缺口。
 4. 将代码区域归纳为 surface map：`name → globs → roles → validate modes`。
 5. 按 [`role-routing.md`](../sdlc/references/role-routing.md) 检查角色和验证方式是否合法。
    按 [`security-scan`](../sdlc/references/validate-modes/security-scan.md) 记录实际已知的安全工具、适用范围、版本和持久产物入口或准备缺口；不保存凭据、猜测可用性或自动安装。
