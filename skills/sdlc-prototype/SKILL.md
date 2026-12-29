@@ -34,7 +34,7 @@ description: 从需求、PRD 或已有 HTML 创建和迭代可交互的产品交
 - 制作客户端：读 [client.md](references/client.md)。
 - 制作管理平台：读 [platform.md](references/platform.md)。
 - 创建或修改交互：读 [interaction-contract.md](references/interaction-contract.md)，统一状态、模拟数据与迭代方式。
-- 确定或复验具体界面取舍前，按[项目设计方法](references/visual-system.md#项目设计方法)核对适用的设计偏好和既有决定。
+- 确定或复验具体界面取舍前，按[项目设计方法](../sdlc/references/roles/design.md#项目设计方法)核对宿主项目已启用的方法和目标仓的偏好。独立 `inspect` 比较界面时也适用。
 - 新定方向或整体改版：先按[真实参考与构图对照](references/visual-system.md#真实参考与构图对照)说明取舍，再形成产品的 token、版式与组件状态约定。已有设计的局部修改沿用原约定。
 - 组件行为有疑问，或需在开发前比较关键原型时，按[组件行为与独立盲评](references/visual-system.md#组件行为与独立盲评)查阅相应规范、给出可复验建议。
 - 设计操作反馈时读[反馈、动效与键盘](references/visual-system.md#反馈动效与键盘)。验证关键界面时按[关键屏与交互证据](references/visual-system.md#关键屏与交互证据)分别核对画面、手感和任务结果。
