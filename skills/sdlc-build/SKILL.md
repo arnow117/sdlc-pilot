@@ -36,7 +36,7 @@ description: >
    - 主 Agent 的派工前检查不替代此时的核对；普通已接受依赖变化按协议判断适用性，不自行更新 SHA、扩大范围或把差异视为已获授权的重规划。
    - 上游被重开后，本 Task 及其下游会退回 `todo` 待复核。仍有效的成果可以按当前证据重新确认后沿用，不默认作废也不默认信任旧证据；需要改依赖时按[调整任务依赖与下游复核](../sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)由主 Agent 预览并应用。
 7. 根据 `.sdlc-v1/project.md` 和 Git diff 加载相关角色卡与语言参考。
-   按[克隆后迭代与自测](../sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)落实本 Task 涉及的开发入口及命令，并报告需要局部刷新的 `project_candidates`。
+   按[克隆后迭代与自测](../sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)落实本 Task 涉及的开发入口及命令，核对受影响的已有项目技能，并报告需要局部刷新的 `project_candidates`。
    准备检查资源前，若会留下临时隔离或 mock 环境、测试数据，或会启动服务、浏览器、模拟器、容器、VM 或明显占用主机资源（包括大型磁盘资产），按唯一的
    [验证资源生命周期](../sdlc/references/stage-agent-protocol.md#verification-resource-lifecycle)处理。
    涉及 Web 或 App 用户旅程时，按 [Web 验证约束](../sdlc/references/validate-modes/e2e.md#web) 或
