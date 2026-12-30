@@ -1,72 +1,100 @@
-# sdlc-pilot
+# ![SDLC Pilot](docs/images/sdlc-pilot.jpg)
 
-sdlc-pilot 是一组供 Claude Code 和 Codex 使用的技能。你可以让 Agent 把需求整理成验收标准，按任务实现，在具体的 Git 提交上验证、评审并记录发布结果。进度和设计都保存在项目仓库里，换人或换机器后也能接着做。
+**从需求到发布，换个会话接着做。**
+
+SDLC Pilot 为 **Claude Code 和 Codex** 提供 12 个开源技能。它把需求拆成可验收的任务，让你查到哪次提交通过了验证和评审。产品决定、开发进度和发布记录随 Git 一起交接。
+
+[安装](#安装) · [上手](#第一次使用) · [流程](#工作流程) · [交接](#进度与交接) · [English](README.en.md)
+
+## 昨天说的订单导出，做到哪了？
+
+> 筛选后有 126 笔可见订单，当前页只显示 20 笔。点「导出 CSV」，应该拿到多少笔？
+
+假设你选了 **126 笔**，并要求只导出当前账号有权查看的订单。SDLC Pilot 会把这个决定记进需求，拆出筛选、权限和下载任务。验收时，用同一组订单核对 CSV 里的订单号，漏掉第 21 笔也能查出来。
+
+![SDLC Pilot 示例看板。左侧订单导出已完成筛选，正在处理权限，下载待办。右侧保存常用筛选条件已完成规划。](docs/images/board.png)
+
+*由[内置看板](scripts/board.py)根据示例仓库生成。订单导出的筛选已完成，权限检查正在做，下载还没开始。*
+
+现在换台电脑，拉取已经提交并推送的分支，打开新会话。
+
+```text
+$sdlc 继续 REQ-01 订单导出。
+先告诉我上次确定了哪些规则，哪一步还没做完。
+```
+
+如果只问「下一步做什么」，`next` 会列出订单导出和保存筛选条件两项工作，等你选择。你可以自己[生成看板并查询下一步](#状态命令)。
 
 ## 安装
 
-**Claude Code**　在会话中从插件市场安装：
+**Claude Code** · 在会话中从插件市场安装。
 
 ```text
 /plugin marketplace add arnow117/sdlc-pilot
 /plugin install sdlc-pilot@sdlc-pilot
 ```
 
-**Codex**　在终端克隆仓库，将技能链接到本地技能目录，然后打开新的项目会话：
+**Codex** · 在 macOS 或 Linux 终端运行。保留克隆目录，链接才能持续生效。脚本遇到已有的同名技能会跳过并打印路径。
 
 ```bash
 git clone https://github.com/arnow117/sdlc-pilot.git
 cd sdlc-pilot
 mkdir -p "$HOME/.agents/skills"
 for skill in "$PWD"/skills/*/; do
-  ln -sfn "$skill" "$HOME/.agents/skills/$(basename "$skill")"
+  dest="$HOME/.agents/skills/$(basename "$skill")"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    echo "Skipped existing skill: $dest"
+  else
+    ln -s "${skill%/}" "$dest"
+  fi
 done
 ```
 
+如有跳过，先确认同名技能指向这份安装，避免混用版本。状态工具需要 Git 和 Python 3。
+
 ## 第一次使用
 
-在**要开发的项目**里打开会话，按你的安装方式输入一条请求。
+在**你要开发的项目**里新开会话。选一条发送，先试着把需求说清楚。
 
 **Claude Code**
 
 ```text
-/sdlc-pilot:sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限和验收标准。
+/sdlc-pilot:sdlc 为订单列表增加 CSV 导出。先和我确认筛选范围、字段、权限和验收标准，暂不写代码。
 ```
 
 **Codex**
 
 ```text
-$sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限和验收标准。
+$sdlc 为订单列表增加 CSV 导出。先和我确认筛选范围、字段、权限和验收标准，暂不写代码。
 ```
 
-第一轮先确认规则。例如，列表按月份筛选后，CSV 应包含当月订单还是全部订单？确认后，Agent 会把约定写进产品上下文，作为实现和验收的依据。想看一份填写好的样例，可以参考[本地待办 CLI 的需求与交付计划](examples/small-project-context.md)。
+接下来按你的目标继续。日常使用只需记住上面的主入口。
 
-| 你想做什么 | 可以这样说 |
-|---|---|
-| 查看进度 | “看看订单导出做到哪一步了。” 查询只读取已有记录。 |
-| 继续已有需求 | “继续订单导出，从上次停下的地方做。” Agent 根据仓库里的进度和上下文恢复。 |
-| 先看交互效果 | “用 sdlc-prototype 把这份需求做成可点击的原型。” [原型技能](skills/sdlc-prototype/SKILL.md)可独立使用。 |
-| 确定界面方向 | “为调度台找真实参考，说明哪些布局有助于发现异常。和我提供的上个项目对照，看看有没有沿用不合适的构图。” |
-| 核对交互改动 | “用同一批数据对比改版前后，录下导出菜单打开途中按 Esc 再重开的过程，另外核对连点后创建了几个任务。” 见[设计检查与证据](skills/sdlc/references/roles/design.md)。 |
+| 目标 | 可以这样说 |
+| --- | --- |
+| 看交互 | 先做一个可点击的原型，让我试试筛选、导出和无权限时的提示。 |
+| 开始交付 | 按确认过的规则拆任务并实现。用超过一页的订单验证，再做代码评审。 |
+| 只看进度 | 订单导出还有哪些任务？只查询，先别改。 |
+| 准备发布 | 确认验证和评审对应哪个提交，列出还缺的证据和需要我批准的操作。 |
+
+想看一份完整的文档样例？从[本地待办 CLI 的需求与交付计划](examples/small-project-context.md)开始。
 
 ## 工作流程
 
-一条需求（Requirement）描述要解决的问题和验收标准。进入交付时，为它建立一个交付项（Feature），再拆成实现任务（Task）。同一仓库可以并行跟踪多条需求。
+一条需求（Requirement）说明用户要解决的问题。进入交付后，交付项（Feature）关联工程方案和任务（Task）。一个仓库可以同时跟踪多条需求。
 
-同一 Feature 的独立 Task 满足并行条件时默认使用隔离 worktree，按[协作纪律](skills/sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)串行集成与恢复。
+| 阶段 | 拿订单导出来说 | 留下什么 |
+| --- | --- | --- |
+| [产品设计](skills/sdlc-product-design/SKILL.md) | 导出当前页还是全部筛选结果？谁有权限？ | 业务规则、范围和验收标准 |
+| [计划](skills/sdlc-plan/SKILL.md)与[实现](skills/sdlc-build/SKILL.md) | 哪些筛选逻辑能复用？下载依赖哪个接口？ | 工程方案、任务依赖和代码 |
+| [验证](skills/sdlc-validate/SKILL.md)与[评审](skills/sdlc-review/SKILL.md) | 126 笔是否完整？没有导出权限的账号会被拒绝吗？ | 对应 Git 提交的检查结果、评审意见和待验项 |
+| [发布](skills/sdlc-ship/SKILL.md) | 实际发布了哪个版本？上线后怎样发现导出失败？ | 发布记录、观察结果与后续问题 |
 
-```text
-产品设计    收集需求 → 明确范围和验收标准
-                              ↓
-软件交付                    制定计划 → 实现任务 → 验证 → 评审 → 发布
-```
+**只改一处文案呢？** 尚未跟踪、小范围、可逆的修改可以直接实现并验证。已跟踪的工作，或涉及跨端、公共协议、持久化、并发恢复的变更，按[阶段选择规则](skills/sdlc/SKILL.md#2-入口)推进。产品选择、真人体验和外部授权由你确认。
 
-尚未纳入跟踪的小型、局部、可逆修改，可以直接实现并验证。已有跟踪项、明确要求完整交付的工作，以及涉及跨端协作、公共协议、持久化或并发恢复的变更，按对应阶段推进。[阶段选择规则](skills/sdlc/SKILL.md#2-入口)
+**可以同时开发吗？** 同一交付项内，满足条件的独立任务默认用隔离的 Git worktree 并行实现，依次集成和复测。比如接口和帮助文档并行，接口集成后，客户端就能开始接入。普通 Build 和 `/sdlc loop` 都按这个规则推进。详见[任务分支协议](skills/sdlc/references/collaboration-discipline.md#54-多-agent-task-分支协议)和[就绪任务重评](skills/sdlc/references/stage-agent-protocol.md#reassess-ready-tasks)。
 
-交付时检查新同事能否从仓库指南找到依赖、继续开发并自测。复杂流程容易选错目录或漏跑检查时，可随源码提供轻量项目技能。每次迭代核对受影响的技能，分别说明预置依赖下的自测结果和干净安装的验证情况。[克隆后迭代与自测](skills/sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)
-
-需要你判断的产品选择、真实体验或外部授权，会在相应步骤交给你确认。Agent 可以自行验证的部分，会按已确认的范围继续推进。[产品设计](skills/sdlc-product-design/SKILL.md) · [软件交付](skills/sdlc-software-delivery/SKILL.md)
-
-项目启用 [Design Pilot](https://github.com/arnow117/design-pilot) 时，由它组织界面设计、专项资源选择和审美评审。SDLC 负责产品行为、可交互原型和正式验收。只安装 SDLC 也可按项目设计系统和包内参考完成原型。见[项目设计方法](skills/sdlc/references/roles/design.md#项目设计方法)。
+**需要界面设计吗？** [原型技能](skills/sdlc-prototype/SKILL.md)可以单独使用。项目选用 [Design Pilot](https://github.com/arnow117/design-pilot) 后，由它比较界面方向、选择设计资源并组织审美评审。SDLC Pilot 负责产品行为、交互原型和正式验收。只安装 SDLC Pilot 也能按已有设计系统做原型。[设计与交接](skills/sdlc/references/roles/design.md#项目设计方法)
 
 ## 进度与交接
 
@@ -79,21 +107,27 @@ $sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限
 
 将状态和上下文随代码一起纳入 Git。交接前提交并推送，接手者拉取同一分支即可查询进度。
 
+接手时先核对分支和提交，再看任务状态及验收依据。项目指南应说明依赖、启动和自测方法，区分已有环境里的自测与全新安装验证。见[克隆后迭代与自测](skills/sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)。
+
 ### 状态命令
 
-从 sdlc-pilot 源码目录执行，将路径替换为目标项目的实际位置：
+从 SDLC Pilot 源码目录运行，把 `/path/to/project` 换成已经使用 SDLC Pilot 的目标仓库根目录。
 
 ```bash
-python3 scripts/lifecycle_state.py --repo /path/to/project status
-python3 scripts/lifecycle_state.py --repo /path/to/project next
+project=/path/to/project
+python3 scripts/lifecycle_state.py --repo "$project" status
+python3 scripts/lifecycle_state.py --repo "$project" next
+python3 scripts/backlog.py board --root "$project" --out "$project/_board.html"
 ```
 
-`status` 查看共享进度，`next` 查询下一步。有多个候选项时，先选择要推进的工作。普通方式写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）；退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局；该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
+`status` 查看进度摘要，`next` 查询下一步。在浏览器打开目标项目里的 `_board.html` 就能看任务明细。这个命令会覆盖同名文件。它是只读快照，进度变化后重新生成。分享前注意图中可能包含本地路径和项目资料。
 
-普通 Build 和 `/sdlc loop` 在同一 Feature 内都按[就绪任务重评](skills/sdlc/references/stage-agent-protocol.md#reassess-ready-tasks)推进，无须另开模式。
-例如，接口和帮助文档并行开发，客户端只依赖接口。接口分支自测通过后，先集成并复测。确认完成后，主 Agent 可以从包含接口的新提交派出客户端任务，无须等待独立的文档工作。若两项操作争用同一台设备，只错开设备使用时间。
+<details>
+<summary>维护项目记录、调整任务依赖和恢复多组件仓库</summary>
 
-同一交付项里调整任务先后时，先预览影响再应用：
+普通方式写入生命周期正文前取得独占写权，并以实际工作树根对每个目标运行 `python3 scripts/lifecycle_state.py --repo /path/to/project check-write --path .sdlc-v1/project.md`（替换为实际目标）。退出 0 且返回 `writable` 才继续。无 `--path` 只证明布局。该检查不在返回后持锁，写入期间仍需保持独占并重查身份变化。[状态与恢复指南](skills/sdlc/references/lightweight-runtime.md)
+
+同一交付项里调整任务先后时，先预览影响再应用。
 
 ```bash
 python3 scripts/lifecycle_state.py --repo /path/to/project revise-task-dependencies \
@@ -104,10 +138,10 @@ python3 scripts/lifecycle_state.py --repo /path/to/project revise-task-dependenc
   --expect PREVIEW_ID --reason "先确认接口再接入"
 ```
 
-`--depends-on` 是完整替换的目标集合，`--dry-run` 只读并给出预览标识；应用时带上该标识和变更理由。
+`--depends-on` 是完整替换的目标集合，`--dry-run` 只读并给出预览标识。应用时带上该标识和变更理由。
 上游任务重开后，受影响的下游会退回待复核，需要重新确认才能继续。[调整任务依赖与下游复核](skills/sdlc/references/lightweight-runtime.md#调整任务依赖与下游复核)
 
-在一个 Git 仓库中查找多个组件的进度，从所选工作树根执行：
+在一个 Git 仓库中查找多个组件的进度，从所选工作树根执行。
 
 ```bash
 python3 scripts/lifecycle_state.py --repo /path/to/project discover
@@ -116,15 +150,19 @@ python3 scripts/lifecycle_state.py --repo /path/to/project discover --requiremen
 python3 scripts/lifecycle_state.py --repo /path/to/project/packages/app product-projection --requirement-id REQ-example
 ```
 
-概览只读并等待选择；只有 `resolved` 的 `owner` 确认归属。重复 ID 须明确指定组件，故障时先检查提示，不创建新状态来替代恢复。旧组件记录可显式只读查询；普通写入只允许唯一健康的工作树根状态。跨组件需求在根登记一次，参与组件和共同 HEAD 的联合验收记在同一工程上下文。[参数、退出码与联合验收示例](skills/sdlc/references/lightweight-runtime.md#仓库发现与归属定位)。
+概览只读并等待选择。只有 `resolved` 的 `owner` 确认归属。重复 ID 须明确指定组件，故障时先检查提示，不创建新状态来替代恢复。旧组件记录可显式只读查询。普通写入只允许唯一健康的工作树根状态。跨组件需求在根登记一次，参与组件和共同 HEAD 的联合验收记在同一工程上下文。[参数、退出码与联合验收示例](skills/sdlc/references/lightweight-runtime.md#仓库发现与归属定位)。
 
 目标组件缺少另一工作树中的在研记录时，先保全来源，确认命令能在两端各自的 Git 目录中取得排他锁，再执行导入并核对回执。参见[从同仓另一工作树导入单项](skills/sdlc/references/lightweight-runtime.md#52-从同仓另一工作树导入单项)。
 
-普通 `init` 和状态写入必须以实际 Git 工作树根为 `--repo`；旧组件、混合或不确定布局须先检查并完成受控迁移；Pilot 不提供通用仓库迁移命令。Backlog/Board 只投影健康根状态。[修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)支持 Git 顶层和已跟踪的组件；确认的旧组件或混合布局按该指南使用外部交接证据。
+普通 `init` 和状态写入必须以实际 Git 工作树根为 `--repo`。旧组件、混合或不确定布局须先检查并完成受控迁移。Pilot 不提供通用仓库迁移命令。Backlog/Board 只投影健康根状态。[修正开发分支登记](skills/sdlc/references/lightweight-runtime.md#51-开发分支登记迁移)支持 Git 顶层和已跟踪的组件。确认的旧组件或混合布局按该指南使用外部交接证据。
+
+</details>
 
 ## 进一步阅读
 
-- 验证交付结果：[Web / App 端到端验证](skills/sdlc/references/validate-modes/e2e.md) · [安全扫描](skills/sdlc/references/validate-modes/security-scan.md)
+- 验证交付结果可参考[Web / App 端到端验证](skills/sdlc/references/validate-modes/e2e.md) · [安全扫描](skills/sdlc/references/validate-modes/security-scan.md)
 - 团队共用的工程规范由项目负责人确认，规划、实现和评审时引用原文。[项目级架构约束](skills/sdlc/references/lifecycles/software-delivery.md#项目级架构约束)
-- 配置阶段协作：[阶段执行协议](skills/sdlc/references/stage-agent-protocol.md) · [T3 派工边界](skills/sdlc/references/stage-agent-protocol.md#t3-layer-boundary)
-- 升级或维护插件：[版本与升级记录](CHANGELOG.md) · [文档导航](docs/README.md)
+- 配置阶段协作可参考[阶段执行协议](skills/sdlc/references/stage-agent-protocol.md) · [T3 派工边界](skills/sdlc/references/stage-agent-protocol.md#t3-layer-boundary)
+- 升级或维护插件请看[版本与升级记录](CHANGELOG.md) · [文档导航](docs/README.md)
+
+[MIT 许可证](LICENSE) · [贡献与维护](CLAUDE.md)
