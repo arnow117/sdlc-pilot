@@ -120,6 +120,8 @@ python3 scripts/backlog.py board --root "$project" --out "$project/_board.html"
 
 Use `status` for a summary and `next` for the next step. Open `_board.html` in a browser to inspect the tasks. It is a read-only snapshot. The command replaces any existing file at that path. Regenerate it after changes and check for local paths and project details before sharing.
 
+You can ask “Set up self-checks for this project,” “Update the self-checks for the latest requirements,” or “Check for gaps in our self-checks.” You can also ask to install a project self-check skill. Reuse the project's development guide and tests. A [short checklist and project skill template](skills/sdlc/references/templates/PROJECT-SELF-CHECK.md) and a [runnable coverage example](skills/sdlc/references/templates/project-self-check/README.md) are available. See [project self-check requests](skills/sdlc/references/lifecycles/software-delivery.md#项目自检的独立请求).
+
 ## Further reading
 
 - [Project architecture](skills/sdlc/references/lifecycles/software-delivery.md#项目级架构约束) · [Testing after a fresh clone](skills/sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)

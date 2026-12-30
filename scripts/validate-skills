@@ -29,6 +29,7 @@ for path in \
   scripts/test_worktree_isolation.py \
   scripts/test_contrast_check.py \
   scripts/test_hallmark_catalog.py \
+  scripts/test_project_self_check.py \
   scripts/vibe_test.py \
   scripts/vibe_host.py \
   scripts/test_vibe_test.py \
@@ -453,6 +454,7 @@ for test_file in \
   scripts/test_hallmark_catalog.py \
   scripts/test_unslop_snapshot.py \
   scripts/test_prototype_routing.py \
+  scripts/test_project_self_check.py \
   scripts/test_vibe_test.py \
   scripts/test_vibe_host.py \
   scripts/test_security_dependency.py; do

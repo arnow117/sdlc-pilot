@@ -109,6 +109,8 @@ $sdlc 为订单列表增加 CSV 导出。先和我确认筛选范围、字段、
 
 接手时先核对分支和提交，再看任务状态及验收依据。项目指南应说明依赖、启动和自测方法，区分已有环境里的自测与全新安装验证。见[克隆后迭代与自测](skills/sdlc/references/lifecycles/software-delivery.md#12-克隆后迭代与自测)。
 
+可以直接说“给这个项目生成自检”“把自检同步到最新需求”或“看看自检有没有漏覆盖”。明确要求生成或安装自检 skill 时，使用项目技能入口。沿用项目现有指南和测试，需要时采用[轻量模板](skills/sdlc/references/templates/PROJECT-SELF-CHECK.md)或[可运行示例](skills/sdlc/references/templates/project-self-check/README.md)。请求的处理方式见[项目自检的独立请求](skills/sdlc/references/lifecycles/software-delivery.md#项目自检的独立请求)。
+
 ### 状态命令
 
 从 SDLC Pilot 源码目录运行，把 `/path/to/project` 换成已经使用 SDLC Pilot 的目标仓库根目录。

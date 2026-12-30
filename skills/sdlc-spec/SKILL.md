@@ -41,7 +41,7 @@ distilled-from: [Zts0hg/codexspec]
    [阶段协议的判断边界](../sdlc/references/stage-agent-protocol.md#judgment-boundary)提出需要人决定的少量问题；需要外部事实时按[调研上下文](../sdlc/references/research-context.md)
    记录问题、约束和证据范围，不把普通实现默认值或已经给出的答案重问一遍。
    先按[产品探索与收敛](../sdlc/references/lifecycles/product-design.md#产品探索与收敛)核对适用的确认依据；有缺口时从对应问题继续讨论，必要时提前展示第 2 步选定的原型。
-5. 用 Given/When/Then 或具体例子覆盖主路径、失败路径和边界。
+5. 用 Given/When/Then 或具体例子覆盖主路径、失败路径和边界。需求迭代时按[让自检随需求迭代](../sdlc/references/lifecycles/software-delivery.md#让自检随需求迭代)主动核对已有项目自检的影响。
 6. 明确术语、业务规则、不变量、体验约束和非功能要求。区分用户指定的结果或必经路线与可替换的实现选择，保留确认依据。
 7. 将结论直接写回 `product_context_ref` 指向的 Markdown；按
    [`sdlc-product-design` 的产品决策来源规则](../sdlc-product-design/SKILL.md#产品上下文结构)

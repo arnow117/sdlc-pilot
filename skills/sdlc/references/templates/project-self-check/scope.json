@@ -1,0 +1,21 @@
+{
+  "CHECKOUT-FREE": {
+    "status": "required",
+    "revision": 1,
+    "method": "automated",
+    "expect": "Shipping costs 5 below 50 and is free starting at 50."
+  },
+  "CHECKOUT-WORDING": {
+    "status": "optional",
+    "revision": 1,
+    "method": "manual",
+    "expect": "A support agent can explain the shipping threshold from the receipt."
+  },
+  "CHECKOUT-LEGACY": {
+    "status": "retired",
+    "revision": 1
+  },
+  "CHECKOUT-OLD-RECEIPT": {
+    "status": "unknown"
+  }
+}

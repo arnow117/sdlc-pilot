@@ -1,0 +1,19 @@
+{
+  "CHECKOUT-FREE": {
+    "revision": 1,
+    "test": "test_checkout.CheckoutTest.test_free_shipping_threshold",
+    "reviewed_fingerprint": "9134fb88d3da2d2cb59ce9b48a5f49ee80b4c1ee26c0e419a9350cfa55956e9b"
+  },
+  "CHECKOUT-WORDING": {
+    "revision": 1,
+    "procedure": "Ask the support owner to read a receipt in the candidate and report the threshold and any ambiguity.",
+    "reviewed_fingerprint": "dba89a4f3638aae88d3835cb62477d93ab18d897feb35c41b0c4a712c1c1ce09"
+  },
+  "CHECKOUT-LEGACY": {
+    "revision": 1,
+    "history": "Original surcharge requirement retired. See project Git history."
+  },
+  "LEGACY-UNMAPPED": {
+    "history": "Historical check with no confirmed current obligation."
+  }
+}

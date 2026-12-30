@@ -22,6 +22,8 @@ description: >
 
 用户要求存量代码体检或改进建议时，按[存量代码审计](../sdlc/references/codebase-audit.md)只读形成和核验发现。本方法不是新的 lifecycle stage；审计本身不要求 state 或 project 已存在，不调用 lifecycle mutation，不修改源码、测试、配置或项目上下文。
 
+仅核对已有项目自检的覆盖、入口或证据时，使用[项目自检的独立请求](../sdlc/references/lifecycles/software-delivery.md#项目自检的独立请求)中的只读检查。
+
 需要委托时沿用阶段协议的有界只读分析；本轮只返回发现、证据、未审计范围和待选择项，`allowed_transitions` 为 `[]`。没有子 Agent 能力时按协议披露并串行完成，不把自查称为独立审计。
 
 选中项按可独立确认和交付的结果去重、合并或拆分，不机械地一条 finding 建一个 Requirement。已有授权和确认来源继续有效；选择仍不明确时只确认会改变范围或验收的部分，不把审计授权当作批量交付授权。
