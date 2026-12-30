@@ -1,22 +1,42 @@
 {
   "features": {
     "FEAT-branch-registration": {
+      "acceptance": {
+        "review": {
+          "algorithm": "sha256",
+          "at": "2026-12-30T11:05:43Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-branch-registration.engineering.md": "941d64a0881914fc314a330b4bbc7047091405129e71fdd8f77976e169c28006",
+            ".sdlc-v1/context/REQ-branch-registration.product.md": "4e3bd253df820f0a8d2e1db89092d1ac7fbecec02926c14ea411588b3e12b63e"
+          },
+          "normalization": "context-v1"
+        },
+        "validation": {
+          "algorithm": "sha256",
+          "at": "2026-12-30T11:00:05Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-branch-registration.engineering.md": "941d64a0881914fc314a330b4bbc7047091405129e71fdd8f77976e169c28006",
+            ".sdlc-v1/context/REQ-branch-registration.product.md": "4e3bd253df820f0a8d2e1db89092d1ac7fbecec02926c14ea411588b3e12b63e"
+          },
+          "normalization": "context-v1"
+        }
+      },
       "branch": "main",
       "created_at": "2026-10-07T11:33:03Z",
       "engineering_context_ref": ".sdlc-v1/context/FEAT-branch-registration.engineering.md",
       "id": "FEAT-branch-registration",
       "release": {
-        "at": null,
-        "commit": null,
-        "status": "pending"
+        "at": "2026-12-30T11:05:55Z",
+        "commit": "4a7747eb38f5d189392452e5101a2746e9a3d468",
+        "status": "released"
       },
       "requirement_id": "REQ-branch-registration",
       "review": {
-        "at": "2026-10-07T14:06:34Z",
-        "by": "branch_contract_review",
+        "at": "2026-12-30T11:05:43Z",
+        "by": "historical-closeout-review",
         "decision": "approved"
       },
-      "status": "reviewed",
+      "status": "released",
       "tasks": {
         "TASK-branch-registration": {
           "depends_on": [],
@@ -35,11 +55,11 @@
           "updated_at": "2026-10-07T13:52:03Z"
         }
       },
-      "updated_at": "2026-10-07T14:06:34Z",
+      "updated_at": "2026-12-30T11:05:55Z",
       "validation": {
-        "at": "2026-10-07T14:02:21Z",
+        "at": "2026-12-30T11:00:05Z",
         "command": "bash scripts/validate-skills",
-        "commit": "64df6f3f1314e54b88f0a33565601c372fb62441",
+        "commit": "4a7747eb38f5d189392452e5101a2746e9a3d468",
         "result": "pass"
       }
     },
@@ -404,6 +424,132 @@
         "result": "pass"
       }
     },
+    "FEAT-repo-discovery": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-14T08:30:38Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-repo-discovery.engineering.md": "43c98259f26c836cee84d9eac218e0b1d5993f6f926f20023511b84eacaf3406",
+            ".sdlc-v1/context/REQ-repo-discovery.product.md": "2f19b4288cdfab8b050fd152065ecdc3ccd1e115139e73751319e4aff3a5303e"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-14T08:30:38Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-repo-discovery.engineering.md",
+      "id": "FEAT-repo-discovery",
+      "release": {
+        "at": null,
+        "commit": null,
+        "status": "pending"
+      },
+      "requirement_id": "REQ-repo-discovery",
+      "review": {
+        "at": null,
+        "by": null,
+        "decision": "pending"
+      },
+      "status": "cancelled",
+      "tasks": {
+        "TASK-repo-discovery-cli": {
+          "depends_on": [],
+          "id": "TASK-repo-discovery-cli",
+          "status": "cancelled",
+          "title": "仓库根发现、精确定位与初始化防重",
+          "updated_at": "2026-12-14T08:45:48Z"
+        }
+      },
+      "updated_at": "2026-12-30T10:53:31Z",
+      "validation": {
+        "at": null,
+        "command": null,
+        "commit": null,
+        "result": "pending"
+      }
+    },
+    "FEAT-repo-lifecycle": {
+      "acceptance": {
+        "plan": {
+          "algorithm": "sha256",
+          "at": "2026-12-14T11:05:23Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-repo-lifecycle.engineering.md": "feebab19685bb7c7ef9d68b6a3e4781637e6c306ab94a53c6b75e3b0ba543ba4",
+            ".sdlc-v1/context/REQ-repo-lifecycle.product.md": "24988e2908ba7d009e58e868e0f9e0a639ae727a1f13583bdd88388d39e99d13"
+          },
+          "normalization": "context-v1"
+        },
+        "review": {
+          "algorithm": "sha256",
+          "at": "2026-12-30T11:07:34Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-repo-lifecycle.engineering.md": "feebab19685bb7c7ef9d68b6a3e4781637e6c306ab94a53c6b75e3b0ba543ba4",
+            ".sdlc-v1/context/REQ-repo-lifecycle.product.md": "24988e2908ba7d009e58e868e0f9e0a639ae727a1f13583bdd88388d39e99d13"
+          },
+          "normalization": "context-v1"
+        },
+        "validation": {
+          "algorithm": "sha256",
+          "at": "2026-12-30T11:04:06Z",
+          "documents": {
+            ".sdlc-v1/context/FEAT-repo-lifecycle.engineering.md": "feebab19685bb7c7ef9d68b6a3e4781637e6c306ab94a53c6b75e3b0ba543ba4",
+            ".sdlc-v1/context/REQ-repo-lifecycle.product.md": "24988e2908ba7d009e58e868e0f9e0a639ae727a1f13583bdd88388d39e99d13"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "branch": "main",
+      "created_at": "2026-12-14T08:59:04Z",
+      "engineering_context_ref": ".sdlc-v1/context/FEAT-repo-lifecycle.engineering.md",
+      "id": "FEAT-repo-lifecycle",
+      "release": {
+        "at": "2026-12-30T11:07:35Z",
+        "commit": "4a7747eb38f5d189392452e5101a2746e9a3d468",
+        "status": "released"
+      },
+      "requirement_id": "REQ-repo-lifecycle",
+      "review": {
+        "at": "2026-12-30T11:07:34Z",
+        "by": "repo_lifecycle_closeout_review",
+        "decision": "approved"
+      },
+      "status": "released",
+      "tasks": {
+        "TASK-repo-lifecycle-migration": {
+          "depends_on": [
+            "TASK-repo-lifecycle-root"
+          ],
+          "id": "TASK-repo-lifecycle-migration",
+          "status": "done",
+          "title": "可逆迁移命令与测试",
+          "updated_at": "2026-12-14T11:00:52Z"
+        },
+        "TASK-repo-lifecycle-qdroid": {
+          "depends_on": [
+            "TASK-repo-lifecycle-migration"
+          ],
+          "id": "TASK-repo-lifecycle-qdroid",
+          "status": "done",
+          "title": "QDroid 预演、受控切换与同版联验",
+          "updated_at": "2026-12-14T11:44:17Z"
+        },
+        "TASK-repo-lifecycle-root": {
+          "depends_on": [],
+          "id": "TASK-repo-lifecycle-root",
+          "status": "done",
+          "title": "仓库根入口与误写防护",
+          "updated_at": "2026-12-14T09:29:16Z"
+        }
+      },
+      "updated_at": "2026-12-30T11:07:35Z",
+      "validation": {
+        "at": "2026-12-30T11:04:06Z",
+        "command": "bash scripts/validate-skills",
+        "commit": "4a7747eb38f5d189392452e5101a2746e9a3d468",
+        "result": "pass"
+      }
+    },
     "FEAT-security-scan": {
       "acceptance": {
         "plan": {
@@ -730,9 +876,9 @@
       "id": "REQ-branch-registration",
       "priority": "P1",
       "product_context_ref": ".sdlc-v1/context/REQ-branch-registration.product.md",
-      "status": "validated",
+      "status": "released",
       "title": "显式迁移 Feature 开发分支登记",
-      "updated_at": "2026-10-07T14:06:34Z"
+      "updated_at": "2026-12-30T11:05:55Z"
     },
     "REQ-bundled-prototype": {
       "created_at": "2026-10-21T06:37:09Z",
@@ -864,6 +1010,52 @@
       "status": "released",
       "title": "同一需求多任务并行开发的目录隔离与合并验证",
       "updated_at": "2026-12-23T11:50:53Z"
+    },
+    "REQ-repo-discovery": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-14T08:30:38Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-repo-discovery.product.md": "2f19b4288cdfab8b050fd152065ecdc3ccd1e115139e73751319e4aff3a5303e"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-14T08:30:38Z",
+      "depends_on": [],
+      "description": "从 Git 仓库根查看组件进度并按完整 ID 定位归属，跨组件需求只登记一次。",
+      "domain": "general",
+      "feature_id": "FEAT-repo-discovery",
+      "id": "REQ-repo-discovery",
+      "priority": "P2",
+      "product_context_ref": ".sdlc-v1/context/REQ-repo-discovery.product.md",
+      "status": "cancelled",
+      "title": "单仓多组件的 SDLC 入口",
+      "updated_at": "2026-12-30T10:53:31Z"
+    },
+    "REQ-repo-lifecycle": {
+      "acceptance": {
+        "spec_ready": {
+          "algorithm": "sha256",
+          "at": "2026-12-14T08:48:40Z",
+          "documents": {
+            ".sdlc-v1/context/REQ-repo-lifecycle.product.md": "24988e2908ba7d009e58e868e0f9e0a639ae727a1f13583bdd88388d39e99d13"
+          },
+          "normalization": "context-v1"
+        }
+      },
+      "created_at": "2026-12-14T08:45:12Z",
+      "depends_on": [],
+      "description": "在 Git 工作树根统一维护 SDLC，并受控迁移 QDroid、归档退役组件记录。",
+      "domain": "tooling",
+      "feature_id": "FEAT-repo-lifecycle",
+      "id": "REQ-repo-lifecycle",
+      "priority": "P2",
+      "product_context_ref": ".sdlc-v1/context/REQ-repo-lifecycle.product.md",
+      "status": "released",
+      "title": "仓库根统一生命周期",
+      "updated_at": "2026-12-30T11:07:35Z"
     },
     "REQ-security-scan": {
       "acceptance": {
