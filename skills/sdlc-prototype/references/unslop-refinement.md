@@ -1,5 +1,7 @@
 # 存量页面精修：Unslop 方法的本地适配
 
+本快照保留原路径，供单独安装 SDLC 或所选方法缺少诊断资料时使用。通用资料由 Design Pilot 维护。已有诊断时直接复用。仅借用资料时读取本地快照，不触发下方缓存维护。
+
 本参考用于"优化已有项目的 UI"这类请求。它把上游 Unslop 方法的诊断能力接到本包的关键屏交付约定上，不替代
 [Hallmark 风格目录](hallmark-catalog.md)，也不改变[产品原型适配](../../sdlc/references/integrations/product-prototype.md)
 的阶段边界。
@@ -80,21 +82,14 @@ python3 <sdlc-prototype-dir>/scripts/unslop_snapshot.py show --cache-dir <worksp
 | `status` | 本地只读。显示当前快照来源、revision 和上次成功检查时间 |
 | `check` | 对照上游固定 revision，报告本地与远端版本和纳入清单的文件变化，无写入 |
 | `update` | 只刷新显式指定的工作区缓存。先解析 main 到一个 commit，按该版本校验完整候选，再加锁原子替换 |
-| 实际使用 | 会话首次用到 Unslop 时读取 `status`。缓存无成功检查或超过 24 小时时尝试 `update`。相同版本也记录成功检查时间 |
+| 实际使用 | 首次用到时读取 `status`。使用工作区缓存且无成功记录或超过 24 小时时，取得联网和缓存写入授权后才尝试 `update`。只读或离线请求使用本地资料。 |
 
 断网、文件缺失、校验失败时说明原因并使用最近有效快照；缓存无效时回退随包快照。本地漂移或并发写入沿用 Hallmark 的
 保护语义：校验失败保留旧字节并报错，锁被他人持有时不抢占。仅有未纳入的上游文件变化时，`check` 区分"上游提交变化"
 （`upstream_commit_changed`）与"有效方法内容变化"（`method_content_changed`）。上游删除纳入清单内的文档同样属于有效方法
 内容变化，报告在 `missing_upstream_documents` 中；该情况下 `update` 保留现有快照并报错，不静默丢弃已导入的方法文本。
 
-普通刷新不改安装包。维护随包版本用显式更新方式：
-
-```bash
-python3 <sdlc-prototype-dir>/scripts/unslop_snapshot.py bundle \
-  --input <pinned-input.json> --output <sdlc-prototype-dir>/assets/unslop/snapshot.json
-```
-
-`bundle` 的输入是固定 commit 的上游文件集合，每项带 Git blob 哈希；helper 校验 schema、路径、大小与 blob 哈希后才写入。
+SDLC 的随包副本固定供兼容使用。通用资料在 Design Pilot 维护。旧版 `bundle` 仍可把固定 commit 的上游文件集合校验后输出到指定的工作区文件，普通使用无需重建。
 
 ## 记录与边界
 

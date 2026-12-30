@@ -2,7 +2,7 @@
 role: design
 triggers: ["web/**", "components/**", "**/*.tsx", "**/*.vue", "**/*.css", "**/*.scss", "**/*.swift", "**/*.kt", "**/*.dart", "mobile/**", "ios/**", "android/**", "**/*.html", "design-system.md", "DESIGN.md"]
 distilled-from: [gstack/review/design-checklist, web/design-quality, design-ux-architect, design-ux-researcher, design-persona-walkthrough, google-labs/design.md, agshinrajabov/no-slop-design, emilkowalski/skills]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # design 角色卡
@@ -11,13 +11,7 @@ updated: 2026-12-29
 
 需要作出或复验界面取舍时，先按[项目设计方法](#项目设计方法)核对适用的偏好。复用已确认的结论和证据。
 
-当前任务选择 `design` 后，按 [Impeccable 可选适配](../integrations/impeccable.md) 检查和使用该可选方法。Impeccable
-不可用时，继续执行本卡、项目设计系统、现有组件库和真实 E2E；不阻断阶段，也不重复安装提醒。
-
-当 [sdlc-prototype 包内适配](../integrations/product-prototype.md) 的唯一选择策略要求时，使用独立原型方法。它不替代 Impeccable、当前 stage
-或 SDLC 状态归属。
-
-下表和渲染检查引用包内视觉规范的具体小节。只取当前阶段适用的方法，不因此启动原型制作或重选已确认的风格。
+[原型适配](../integrations/product-prototype.md)决定是否制作原型。设计方法只负责界面取舍，制作、场景联动、审阅台和可运行证据仍由原型技能负责。
 
 ## 项目设计方法
 
@@ -29,13 +23,19 @@ updated: 2026-12-29
 
 选用 Design Pilot 时，新界面用 Create 比较结构，存量优化用 Improve 对照基线，候选比较用 Review，取舍复验用 Validate。按当前问题选用，无需依次执行。预期明确且没有设计取舍的功能修复沿用工程流程。
 
-- **交给设计者**。说明用户任务、界面与初始状态、候选版本、必要行为、已有基线和可调整范围。主持人按[独立盲评](../../../sdlc-prototype/references/visual-system.md#组件行为与独立盲评)单独提供观察材料，首轮只给获准的匿名作品，不转发阶段 brief。私人校准留在授权的私人上下文，不进入共享记录或观察材料。
+同一个问题只交给一种设计方法。把选用结果、已确认的决定和缺口随现有 brief 交接，后续阶段只补变化。项目的 `DESIGN.md`、组件和已确认的业务行为优先。
+
+- **Design Pilot 已选且可用**。由 Design Pilot 选择专项资源与评审方式。新方向、存量精修和匿名比较分别复用其视觉约定、资源索引与 Review。制作原型时复用已有结论，不再另选主题、另做诊断或重复访谈。旧版缺一项资料时只借用包内对应参考，仍由原方法裁决。
+- **未选或不可用**。没有其他指定方法时，依据项目规范、本卡和[包内视觉参考](../../../sdlc-prototype/references/visual-system.md)完成检查。目录不可用时按同内容比较布局，诊断资料不可用时按实际阻力逐项检查。
+- **专项工具**。已选设计方法时，仅在该方法选用或项目明确要求时走 [Impeccable 可选适配](../integrations/impeccable.md)。无指定方法时保留原有适配。复用已有检查结果。两条路径都保留项目要求的验证和下表中的工程检查。
+
+- **交给设计者**。说明用户任务、界面与初始状态、候选版本、必要行为、已有基线和可调整范围。主持人按所选方法的盲评规则单独提供观察材料，首轮只给获准的匿名作品，不转发阶段 brief。私人校准留在授权的私人上下文，不进入共享记录或观察材料。
 - **交回当前阶段**。在原记录中区分设计建议、已确认标准和实际观察，写明选择与代价、可能推翻判断的反例、证据位置和待验项。复用前逐项核对版本差异、任务、界面范围、数据、状态、视口及输入方式，只补验受影响或缺证的部分。例如窄屏菜单改动后，重查入口、遮挡与操作结果，未受影响的桌面证据仍可沿用。
 - **正式验收**。原型证据只覆盖演示行为。设计复验不能代替正式 Validate 在真实页面或设备上核对操作与任务结果，也不能替代独立、只读的正式 Review。
 
 ## 关注点
 
-产品设计与原型阶段遇到未决交互，或新方向需要在开发前比较关键画面时，按[组件行为与独立盲评](../../../sdlc-prototype/references/visual-system.md#组件行为与独立盲评)选择适用方法。评审时沿用其中的建议格式，在现有记录里写明用户影响、最小改法和复验步骤。正式 review 保持只读，复用已有证据，无需重做盲评。
+产品设计与原型阶段遇到未决交互，或新方向需要在开发前比较关键画面时，沿用所选方法。需要包内后备时按[组件行为与独立盲评](../../../sdlc-prototype/references/visual-system.md#组件行为与独立盲评)选择适用方法。评审时沿用其中的建议格式，在现有记录里写明用户影响、最小改法和复验步骤。正式 review 保持只读，复用已有证据，无需重做盲评。
 
 1. **明确设计方向**：页面体现项目自己的信息层级和视觉决策，不是默认组件模板的简单组合。
 2. **层级与节奏**：尺度、间距和内容密度服务于阅读顺序。
@@ -88,11 +88,11 @@ updated: 2026-12-29
 
 | 阶段 | design 视角 |
 |---|---|
-| product-design / spec | 明确体验方向、surface 模式、信息架构、关键旅程和可访问性要求。新定方向或整体改版时按[真实参考与构图对照](../../../sdlc-prototype/references/visual-system.md#真实参考与构图对照)记录来源与取舍，复用既有确认。 |
+| product-design / spec | 明确体验方向、surface 模式、信息架构、关键旅程和可访问性要求。新定方向或整体改版时复用设计裁决，缺少依据时可按[真实参考与构图对照](../../../sdlc-prototype/references/visual-system.md#真实参考与构图对照)记录来源与取舍，复用既有确认。 |
 | plan | 把确认的体验与项目设计系统转成 Task、验收条件和验证策略，选定关键状态、对照基线和需观察的操作顺序。 |
-| build | 检查 token、语义结构、交互状态和响应式实现，按[反馈、动效与键盘](../../../sdlc-prototype/references/visual-system.md#反馈动效与键盘)处理连续操作。UI 编辑前遵守适配中引用的 `craft-floor`。 |
+| build | 检查 token、语义结构、交互状态和响应式实现。连续操作先沿用所选设计方法的决定，缺少依据时再查[反馈、动效与键盘](../../../sdlc-prototype/references/visual-system.md#反馈动效与键盘)。选用 Impeccable 时，UI 编辑前遵守适配中引用的 `craft-floor`。 |
 | validate | 在 e2e 中运行真实页面或设备检查，按渲染检查分开判断画面、手感和任务结果。实际未运行的项目明确标为 `INFERRED`。 |
-| review | 只读核对 UI diff、设计取舍、可访问性和本版实测证据。区分观察到的回归与缺证。默认借用 critique 判断维度，不称为完整 critique。 |
+| review | 只读核对 UI diff、设计取舍、可访问性和本版实测证据。区分观察到的回归与缺证。选用 Impeccable 时可借用 critique 判断维度，注明实际覆盖范围。 |
 
 ## 记录方式
 

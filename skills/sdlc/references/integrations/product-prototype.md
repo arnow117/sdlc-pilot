@@ -71,9 +71,7 @@
 
 ### 1.6 已有项目的界面精修请求
 
-用户给出已有项目、页面或已有原型，要求优化 UI、指出页面哪里乱或做界面精修时，本次工作使用原型方法中的
-[存量页面精修路径](../../../sdlc-prototype/references/unslop-refinement.md)。无论直接调用 `sdlc-prototype`，还是经
-product-design / spec 阶段进入，都以该参考为唯一方法说明，不在本文件复制第二套判断矩阵。
+用户给出已有项目、页面或已有原型，要求优化 UI、指出页面哪里乱或做界面精修时，先按[项目设计方法](../roles/design.md#项目设计方法)选择一次。Design Pilot 已接手时用 Improve，按下表交付。独立调用与阶段内调用都以[存量页面精修路径](../../../sdlc-prototype/references/unslop-refinement.md)为包内后备的唯一方法说明，不重复诊断。
 
 分流与范围：
 
@@ -84,7 +82,7 @@ product-design / spec 阶段进入，都以该参考为唯一方法说明，不�
 | 单独做一版给我看 | 隔离目录复现基线，保留相同数据和范围 | 独立可交互原型、前后对照、演示行为说明 |
 | 直接改好这个页面 | 获准源码范围内修改，沿用项目组件与设计约定 | 实际页面修改、差异和相关任务回归 |
 
-新产品尚无设计方向时仍走 [Hallmark 候选流程](../../../sdlc-prototype/references/hallmark-catalog.md)；已有品牌直接沿用。
+已有品牌直接沿用。新产品尚无设计方向时由所选方法提供候选，包内后备走 [Hallmark 候选流程](../../../sdlc-prototype/references/hallmark-catalog.md)。
 跨页导航、任务步骤或业务状态是根因时走本包既有的交互设计方法。普通业务修复不触发精修，单纯营销站沿用既有入口。
 
 精修产物仍是原型资产，不是生产实现证据：真实产品行为由 build 与 validate 阶段重新证明。本节不新增 state 字段或

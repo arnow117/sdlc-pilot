@@ -35,11 +35,9 @@ description: 从需求、PRD 或已有 HTML 创建和迭代可交互的产品交
 - 制作管理平台：读 [platform.md](references/platform.md)。
 - 创建或修改交互：读 [interaction-contract.md](references/interaction-contract.md)，统一状态、模拟数据与迭代方式。
 - 确定或复验具体界面取舍前，按[项目设计方法](../sdlc/references/roles/design.md#项目设计方法)核对宿主项目已启用的方法和目标仓的偏好。独立 `inspect` 比较界面时也适用。
-- 新定方向或整体改版：先按[真实参考与构图对照](references/visual-system.md#真实参考与构图对照)说明取舍，再形成产品的 token、版式与组件状态约定。已有设计的局部修改沿用原约定。
-- 组件行为有疑问，或需在开发前比较关键原型时，按[组件行为与独立盲评](references/visual-system.md#组件行为与独立盲评)查阅相应规范、给出可复验建议。
-- 设计操作反馈时读[反馈、动效与键盘](references/visual-system.md#反馈动效与键盘)。验证关键界面时按[关键屏与交互证据](references/visual-system.md#关键屏与交互证据)分别核对画面、手感和任务结果。
-- 新的产品界面尚无已确认设计，或用户明确要求风格灵感：读 [hallmark-catalog.md](references/hallmark-catalog.md)，用随包目录中的 Hallmark 风格目录给出三个可预览候选；它不是新的 skill、全局样式或页面生成器。
-- 用户要优化已有项目的 UI、看看某个页面哪里乱、精修存量界面：读 [unslop-refinement.md](references/unslop-refinement.md)，按其中的存量精修路径与关键屏交付约定执行。
+- 选用 Design Pilot 时沿用它的设计裁决、组件行为和评审结果。新产品尚无方向或明确要风格灵感时，向所选方法说明需要三个带预览的候选，匹配不足时说明缺口。已有确认或明确委托时不重复询问。
+- 没有可用的指定方法时按[包内视觉参考](references/visual-system.md)比较构图、明确组件和反馈。需要风格候选时读 [Hallmark 风格目录](references/hallmark-catalog.md)，存量精修读 [Unslop 参考](references/unslop-refinement.md)。选用方法仅缺个别资料时按需补缺。
+- 无论设计来源，按[关键屏与交互证据](references/visual-system.md#关键屏与交互证据)核对画面、手感和任务结果。
 - 需要实际共享数据的独立 HTML：读 [runtime.md](references/runtime.md)，评估复用附带的最小状态层与双端示例。已有状态方案优先复用，不强制迁移。
 - 涉及业务联动或迭代回归：读 [verification.md](references/verification.md)，分别验证状态不变量与用户实际操作。
 - 复杂原型需要页面/场景映射或可复现场景脚本：读 [interaction-contract.md](references/interaction-contract.md)。
@@ -68,22 +66,20 @@ description: 从需求、PRD 或已有 HTML 创建和迭代可交互的产品交
 
 ### 2. 优化已有项目的 UI
 
-用户给出已有项目、页面或已有原型，要求优化界面、精修样式或指出页面哪里乱时，按
-[存量页面精修](references/unslop-refinement.md)执行，不套用从零制作的流程。
+用户给出已有项目、页面或已有原型，要求优化界面、精修样式或指出页面哪里乱时，沿用所选方法的诊断。Design Pilot 用 Improve，包内后备见[存量页面精修](references/unslop-refinement.md)。
 
 先判断请求属于哪一种：只看哪里乱（只读评审实际页面）、优化整个已有项目（先从项目正常入口走核心任务，列出代表页与
 跨页共性，先做一屏对照再按原授权范围推进其余页面）、单独做一版给我看（隔离目录复现基线，保持相同数据和范围）、
 直接改好这个页面（沿用项目组件与设计约定，在获准源码范围修改）。
 
-诊断时用本地已校验的 Unslop 参考列出实际问题，保持项目语义色和设计约定，不把上游示例的强调色、字重或动画偏好当作
-全局规范。交付按该参考的关键屏约定：同视口、同数据、同状态呈现前后差异；动作入口、输入或反馈变化时从正常入口操作
+列出观察到的问题，保持项目语义色和设计约定。用同视口、同数据、同状态呈现前后差异。动作入口、输入或反馈变化时从正常入口操作
 并核对结果。涉及时间顺序的关键反馈按[关键屏与交互证据](references/visual-system.md#关键屏与交互证据)回看操作过程。
 
 已有跟踪工作按其当前阶段执行，本技能只是其中的制作方法；不因精修请求新建生命周期。
 
 ### 3. 确定视觉和导航结构
 
-迭代优先沿用现有品牌、布局和导航，只改变本次相关部分。从零开始按视觉规范形成简短的 token、版式和组件状态约定，再应用到页面。已有 DESIGN.md 则直接复用；不存在时在原型工作区记录本次决定，不把配色固化到技能本身。新的产品界面没有已确认设计，或用户明确要求风格灵感时，按 [Hallmark 风格目录](references/hallmark-catalog.md) 展示三种候选和预览链接，先收集选择再把其中可采用的材料转为本产品 token。
+迭代优先沿用既有品牌、布局和导航，只改变本次相关部分。新原型将所选方案落实到 token、版式与组件状态。复用项目 DESIGN.md，缺少时在原型工作区记录本次决定。未确认且未明确委托的方向保留为候选。
 
 已确认的设计身份不能因目录更新而静默变化。普通迭代不重新做风格发现；营销网站仍按其既有设计路由，不因这份产品原型目录扩大入口范围。
 

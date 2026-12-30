@@ -20,8 +20,7 @@ Decision = resolve(
 必须包含对应的 `e2e:Web` 或 `e2e:App`，并遵循 [Web 验证约束](validate-modes/e2e.md#web) 或
 [App 验证约束](validate-modes/e2e.md#app)；不能因项目已有其他测试工具而降级。
 
-当选择 `design` 时，按 [Impeccable 可选适配](integrations/impeccable.md) 在当前目标项目会话首次适用时检查一次能力；
-主 Agent 把结果、限制和已提醒状态传入 stage brief。该检查不新增角色、validate mode、state 字段或所有任务的前置条件。
+选择 `design` 后先按[项目设计方法](roles/design.md#项目设计方法)确定设计入口。只有该入口需要 Impeccable 时才按[可选适配](integrations/impeccable.md)检查一次能力，复用阶段 brief 中的结果、限制与已提醒状态。
 
 ## 1. 解析算法
 

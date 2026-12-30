@@ -66,6 +66,8 @@ $sdlc 为订单列表增加 CSV 导出。先和我确认导出的字段、权限
 
 需要你判断的产品选择、真实体验或外部授权，会在相应步骤交给你确认。Agent 可以自行验证的部分，会按已确认的范围继续推进。[产品设计](skills/sdlc-product-design/SKILL.md) · [软件交付](skills/sdlc-software-delivery/SKILL.md)
 
+项目启用 [Design Pilot](https://github.com/arnow117/design-pilot) 时，由它组织界面设计、专项资源选择和审美评审。SDLC 负责产品行为、可交互原型和正式验收。只安装 SDLC 也可按项目设计系统和包内参考完成原型。见[项目设计方法](skills/sdlc/references/roles/design.md#项目设计方法)。
+
 ## 进度与交接
 
 | 目标项目中的文件 | 记录内容 |
